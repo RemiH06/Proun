@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { exportImage, type ExportParams } from '../api/client'
+import { Seccion } from './Seccion'
 
 type Props = {
   params: ExportParams
@@ -25,8 +26,7 @@ export function ExportButton({ params, disabled }: Props) {
   }
 
   return (
-    <section className="panel">
-      <h2>Exportar</h2>
+    <Seccion titulo="Exportar">
       <p className="muted">{params.resolution}</p>
       <div className="control-group">
         <span className="control-label">Nombre (opcional)</span>
@@ -41,6 +41,6 @@ export function ExportButton({ params, disabled }: Props) {
         {busy ? 'exportando...' : 'exportar'}
       </button>
       {status && <p className="muted">{status}</p>}
-    </section>
+    </Seccion>
   )
 }

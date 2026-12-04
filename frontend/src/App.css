@@ -44,11 +44,23 @@
   color: var(--paper);
 }
 
+/* Editor: panel a la izquierda, vista previa al centro, capas a la
+   derecha. Cada barra se esconde a un riel angosto con su botón. */
 .layout {
+  --izq: minmax(260px, 300px);
+  --der: minmax(300px, 360px);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(260px, 300px) minmax(300px, 380px) 1fr;
+  grid-template-columns: var(--izq) minmax(0, 1fr) var(--der);
+}
+
+.layout.izq-cerrada {
+  --izq: 2.5rem;
+}
+
+.layout.der-cerrada {
+  --der: 2.5rem;
 }
 
 .layout-2col {
@@ -78,10 +90,6 @@
 
 .column:not(:last-child) {
   border-right: 3px solid var(--ink);
-}
-
-.config-column {
-  background: var(--paper-dim);
 }
 
 @media (max-width: 1000px) {
@@ -378,4 +386,285 @@
   height: 90%;
   object-fit: contain;
   display: block;
+}
+
+.lateral {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  border-right: 3px solid var(--ink);
+  background: var(--paper);
+}
+
+.lateral-der {
+  border-right: none;
+  border-left: 3px solid var(--ink);
+  background: var(--paper-dim);
+}
+
+.lateral-cuerpo {
+  padding: 0.75rem 1.25rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* `display: flex` le ganaría al atributo `hidden`. */
+.lateral-cuerpo[hidden] {
+  display: none;
+}
+
+.lateral-toggle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: 0 0 auto;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: inherit;
+  padding: 0.6rem 1.25rem;
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.lateral-der .lateral-toggle {
+  text-align: right;
+}
+
+/* Barra escondida: el botón ocupa todo el riel, con su nombre en vertical. */
+.izq-cerrada > .lateral:first-child .lateral-toggle,
+.der-cerrada > .lateral-der .lateral-toggle {
+  flex: 1;
+  padding: 1rem 0;
+  border-bottom: none;
+  writing-mode: vertical-rl;
+  text-align: start;
+}
+
+.seccion summary {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--display);
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.seccion summary::-webkit-details-marker {
+  display: none;
+}
+
+.seccion summary::after {
+  content: '▾';
+  font-size: 0.75rem;
+}
+
+.seccion:not([open]) summary::after {
+  content: '▸';
+}
+
+.seccion summary:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+
+.seccion-cuerpo {
+  padding-top: 0.75rem;
+}
+
+.centro {
+  min-height: 0;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.centro .preview {
+  flex: 1;
+  min-height: 0;
+  gap: 0.5rem;
+}
+
+.centro .preview p {
+  margin: 0;
+}
+
+/* El escenario toma la forma del lienzo y cabe entero en el marco: las
+   unidades cq miden el marco, no la ventana. */
+.centro .preview-frame {
+  container-type: size;
+  padding: 1rem;
+  /* El recuadro de una capa que se sale del lienzo se ve dentro del marco,
+     no encima de las barras. */
+  overflow: hidden;
+}
+
+.stage {
+  position: relative;
+  aspect-ratio: var(--aspecto);
+  width: min(100cqw, 100cqh * var(--aspecto));
+  background: var(--paper);
+  outline: 1px solid var(--line);
+  touch-action: none;
+  user-select: none;
+}
+
+.preview-frame .stage img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.stage.sobre-capa {
+  cursor: grab;
+}
+
+.stage.arrastrando {
+  cursor: grabbing;
+}
+
+.stage-caja {
+  position: absolute;
+  outline: 2px dashed var(--red);
+  outline-offset: -1px;
+  pointer-events: none;
+}
+
+.stage-estado {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  padding: 0.15rem 0.5rem;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: 0.75rem;
+}
+
+.stage-vacio {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+}
+
+.capas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+}
+
+.capa {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  cursor: grab;
+}
+
+.capa:last-child {
+  border-bottom: none;
+}
+
+.capa.elegida {
+  background: var(--paper-dim);
+  box-shadow: inset 4px 0 0 var(--red);
+}
+
+.capa.destino {
+  box-shadow: inset 0 3px 0 var(--red);
+}
+
+.capa.oculta .capa-nombre {
+  opacity: 0.45;
+}
+
+.capa-ojo,
+.capa-nombre {
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+}
+
+.capa-ojo {
+  padding: 0.5rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+.capa-nombre {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem 0.35rem 0;
+  text-align: left;
+  font-family: var(--serif);
+  font-weight: 400;
+}
+
+.capa-nombre:hover,
+.capa-ojo:hover {
+  background: none;
+  color: var(--red);
+}
+
+.capas-acciones {
+  margin: 0.25rem 0 0.5rem;
+}
+
+@media (max-width: 1000px) {
+  /* En una columna la página crece con su contenido en vez de repartirse el
+     alto de la ventana. */
+  .app {
+    height: auto;
+  }
+  .layout {
+    flex: none;
+  }
+  .centro,
+  .lateral {
+    min-height: auto;
+  }
+  .masthead {
+    flex-wrap: wrap;
+    padding: 1rem;
+    row-gap: 0.25rem;
+  }
+  .lateral,
+  .lateral-der {
+    overflow-y: visible;
+    border-left: none;
+    border-right: none;
+    border-bottom: 3px solid var(--ink);
+  }
+  /* En una sola columna la vista previa va primero. */
+  .centro {
+    order: -1;
+    border-bottom: 3px solid var(--ink);
+  }
+  /* Sin alto fijo que repartir: el escenario toma el ancho y su proporción
+     le da el alto. */
+  .centro .preview-frame {
+    flex: none;
+    min-height: 0;
+    container-type: normal;
+  }
+  .stage {
+    width: 100%;
+  }
+  .izq-cerrada > .lateral:first-child .lateral-toggle,
+  .der-cerrada > .lateral-der .lateral-toggle {
+    padding: 0.6rem 1.25rem;
+    writing-mode: horizontal-tb;
+  }
 }

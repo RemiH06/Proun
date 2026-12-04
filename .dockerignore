@@ -4,6 +4,7 @@
 !proun/
 !api/
 !recolorear.py
+!requirements-servidor.txt
 !docs/
 !frontend/
 frontend/node_modules

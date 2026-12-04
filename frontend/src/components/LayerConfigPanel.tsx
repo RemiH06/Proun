@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { LayerConfig, Options, ShapeKind } from '../api/client'
-import { ISO_FIGURES_FALLBACK, thumbnailUrl } from '../api/client'
+import { ISO_FIGURES_FALLBACK } from '../api/client'
+import { CapaEncabezado } from './CapaEncabezado'
+import { SHAPE_LABELS } from './etiquetas'
 import { FinishControls } from './FinishControls'
 import { IsoControls } from './IsoControls'
 import { PositionPad } from './PositionPad'
@@ -59,41 +61,6 @@ const ASPECTOS: Array<{ label: string; value: string | null }> = [
   { label: '9:16', value: '9:16' },
 ]
 
-const SHAPE_LABELS: Record<ShapeKind, string> = {
-  rect: 'rectángulo',
-  circle: 'círculo',
-  triangle: 'triángulo',
-  diamond: 'rombo',
-  polygon: 'polígono',
-  iso: 'isométrica',
-}
-
-function encabezado(c: LayerConfig) {
-  if (c.kind === 'image') {
-    return (
-      <>
-        <img className="image-panel-thumb" src={thumbnailUrl(c.path, 64)} alt={c.name} />
-        <span className="image-panel-name" title={c.name}>
-          {c.name}
-        </span>
-      </>
-    )
-  }
-  if (c.kind === 'shape') {
-    return (
-      <>
-        <span className={`shape-swatch shape-swatch-${c.shapeKind}`} />
-        <span className="image-panel-name">{SHAPE_LABELS[c.shapeKind]}</span>
-      </>
-    )
-  }
-  return (
-    <span className="image-panel-name" title={c.text}>
-      {c.text.trim() || 'texto vacío'}
-    </span>
-  )
-}
-
 export function LayerConfigPanel({ config: c, options, onUpdate, onRemove, onDuplicate }: Props) {
   const [colapsado, setColapsado] = useState(false)
   const blendModes = options?.blend_modes ?? [c.blend]
@@ -111,7 +78,7 @@ export function LayerConfigPanel({ config: c, options, onUpdate, onRemove, onDup
         >
           {colapsado ? '▸' : '▾'}
         </button>
-        {encabezado(c)}
+        <CapaEncabezado capa={c} />
         <button type="button" className="duplicate" onClick={onDuplicate} title="agregar otra vez">
           +
         </button>
@@ -277,11 +244,6 @@ export function LayerConfigPanel({ config: c, options, onUpdate, onRemove, onDup
             </div>
           </div>
         )}
-      </div>
-
-      <div className="control-group">
-        <span className="control-label">Capas (atrás / adelante)</span>
-        <Stepper value={c.z} min={-10} max={10} onChange={(z) => onUpdate({ z })} />
       </div>
 
       <div className="control-group">

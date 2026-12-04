@@ -363,6 +363,24 @@ class TokenDeAccess(unittest.TestCase):
             self.assertEqual(access.desde_entorno().emisor, f"https://{self.EQUIPO}")
 
 
+class CajasDeLaVistaPrevia(unittest.TestCase):
+    """La vista previa dice dónde cayó cada capa (cabecera X-Proun-Cajas),
+    para que el GUI pueda elegir y arrastrar capas sobre la imagen."""
+
+    def test_una_caja_por_capa_en_fraccion_del_lienzo(self):
+        capas_ = [{"shape": "rect", "position": [0.25, 0.5], "resize": {"size": [0.1, 0.1]}, "z": 1},
+                  {"shape": "circle", "position": [0.75, 0.5]}]
+        resp = client.post("/api/preview", json=cuerpo(layers=capas_, resolution="1920x1080"))
+        self.assertEqual(resp.status_code, 200)
+        cajas = json.loads(resp.headers["x-proun-cajas"])
+        # La de z 1 se pinta al final: queda encima.
+        self.assertEqual([c[0] for c in cajas], [1, 0])
+        _, x, y, w, h = cajas[1]
+        self.assertAlmostEqual(x + w / 2, 0.25, delta=0.01)
+        self.assertAlmostEqual(y + h / 2, 0.5, delta=0.01)
+        self.assertTrue(all(0 < c[3] <= 1 and 0 < c[4] <= 1 for c in cajas))
+
+
 class TopeDeResolucion(unittest.TestCase):
     def test_preview_rechaza_un_lienzo_gigante(self):
         resp = client.post("/api/preview", json=cuerpo(resolution="8000x6000"))

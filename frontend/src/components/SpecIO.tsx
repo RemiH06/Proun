@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { fetchSpec, parseSpecJson, type PreviewParams } from '../api/client'
+import { Seccion } from './Seccion'
 
 type Props = {
   state: PreviewParams
@@ -51,8 +52,7 @@ export function SpecIO({ state, disabled, onImport }: Props) {
   }
 
   return (
-    <section className="panel">
-      <h2>JSON</h2>
+    <Seccion titulo="JSON" abierta={false}>
       <div className="button-row wrap">
         <button type="button" onClick={exportar} disabled={disabled || busy}>
           {busy ? 'exportando...' : 'exportar json'}
@@ -80,6 +80,6 @@ export function SpecIO({ state, disabled, onImport }: Props) {
           ))}
         </ul>
       )}
-    </section>
+    </Seccion>
   )
 }

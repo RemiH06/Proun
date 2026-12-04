@@ -1,5 +1,6 @@
 import type { Options } from '../api/client'
 import type { SpecState } from '../hooks/useSpecState'
+import { Seccion } from './Seccion'
 
 type Props = {
   state: SpecState
@@ -10,8 +11,7 @@ type Props = {
 
 export function ParamControls({ state, options, onUpdate, onReroll }: Props) {
   return (
-    <section className="panel">
-      <h2>Parámetros</h2>
+    <Seccion titulo="Parámetros">
 
       <label>
         Layout
@@ -61,6 +61,6 @@ export function ParamControls({ state, options, onUpdate, onReroll }: Props) {
           <button onClick={onReroll}>rehacer</button>
         </div>
       </label>
-    </section>
+    </Seccion>
   )
 }

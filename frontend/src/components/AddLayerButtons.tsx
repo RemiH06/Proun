@@ -1,4 +1,5 @@
 import type { ShapeKind } from '../api/client'
+import { Seccion } from './Seccion'
 
 type Props = {
   onAddShape: (kind: ShapeKind) => void
@@ -16,8 +17,7 @@ const SHAPES: Array<{ label: string; kind: ShapeKind }> = [
 
 export function AddLayerButtons({ onAddShape, onAddText }: Props) {
   return (
-    <section className="panel">
-      <h2>Agregar capa</h2>
+    <Seccion titulo="Agregar capa">
       <div className="control-group">
         <span className="control-label">Figura</span>
         <div className="button-row wrap">
@@ -33,6 +33,6 @@ export function AddLayerButtons({ onAddShape, onAddText }: Props) {
           + texto
         </button>
       </div>
-    </section>
+    </Seccion>
   )
 }

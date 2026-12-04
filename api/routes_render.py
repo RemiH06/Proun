@@ -118,8 +118,8 @@ def _build_spec(body: PreviewRequest, resolution: str, fmt: str = "png",
     return spec_module.build({**datos, "output": resolve_sources_path(output)})
 
 
-def _render(body: PreviewRequest, resolution: str, fmt: str = "png", output: str = "wallpapers"):
-    """Arma la Spec y devuelve (built, imagen). Reusa `prepare()` de la cache
+def _preparar(body: PreviewRequest, resolution: str, fmt: str = "png", output: str = "wallpapers"):
+    """Arma la Spec, el plan y la geometría. Reusa `prepare()` de la cache
     cuando la geometría (todo salvo color/recolor) ya se calculó antes."""
     built = _build_spec(body, resolution, fmt, output)
     current = compose.plan(built, built.seeds[0])
@@ -128,16 +128,32 @@ def _render(body: PreviewRequest, resolution: str, fmt: str = "png", output: str
     if shaped is None:
         shaped = compose.prepare(built, current, built.resolutions[0])
         cache.put(key, shaped)
+    return built, current, shaped
+
+
+def _render(body: PreviewRequest, resolution: str, fmt: str = "png", output: str = "wallpapers"):
+    """Devuelve (built, imagen)."""
+    built, current, shaped = _preparar(body, resolution, fmt, output)
     image = compose.render(built, current, built.resolutions[0], built.colors[0], shaped)
     return built, image
 
 
 @router.post("/preview")
 def preview(body: PreviewRequest) -> Response:
-    _, image = _render(body, _resolucion_de_vista_previa(body.resolution))
+    built, current, shaped = _preparar(body, _resolucion_de_vista_previa(body.resolution))
+    ancho, alto = built.resolutions[0]
+    image = compose.render(built, current, (ancho, alto), built.colors[0], shaped)
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
-    return Response(content=buffer.getvalue(), media_type="image/png")
+    # Dónde cayó cada capa, para que el GUI sepa cuál hay bajo el puntero y
+    # la pueda arrastrar: [índice en body.layers, x, y, ancho, alto], en
+    # fracción del lienzo y en orden de pintado (la última queda encima).
+    cajas = [
+        [i, round(x / ancho, 4), round(y / alto, 4), round(w / ancho, 4), round(h / alto, 4)]
+        for i, (x, y, w, h) in compose.cajas(built, current, (ancho, alto), shaped)
+    ]
+    return Response(content=buffer.getvalue(), media_type="image/png",
+                    headers={"X-Proun-Cajas": json.dumps(cajas, separators=(",", ":"))})
 
 
 @router.post("/spec")

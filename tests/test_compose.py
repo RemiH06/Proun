@@ -231,6 +231,35 @@ class AcabadoPorCapa(unittest.TestCase):
             compose.render(base, compose.plan(base, 1), (400, 300), AZUL)
 
 
+class Cajas(unittest.TestCase):
+    """`compose.cajas` reporta dónde pinta `render` cada capa: el GUI la usa
+    para saber qué hay bajo el puntero."""
+
+    def construir(self, sources):
+        return spec.build({"sources": sources, "resolutions": ["400x300"], "colors": [AZUL],
+                           "seeds": [1], "background": None})
+
+    def test_coincide_con_lo_pintado(self):
+        base = self.construir([{"shape": "rect", "position": [0.25, 0.5], "resize": {"size": [80, 40]}}])
+        plan = compose.plan(base, 1)
+        shaped = compose.prepare(base, plan, (400, 300))
+        [(indice, (x, y, w, h))] = compose.cajas(base, plan, (400, 300), shaped)
+        self.assertEqual(indice, 0)
+        pintado = compose.render(base, plan, (400, 300), AZUL, shaped).getchannel("A").getbbox()
+        self.assertEqual(pintado, (x, y, x + w, y + h))
+        self.assertAlmostEqual(x + w / 2, 100, delta=1)
+        self.assertAlmostEqual(y + h / 2, 150, delta=1)
+
+    def test_indices_por_identidad_en_orden_de_pintado(self):
+        # Dos capas idénticas: con igualdad en vez de identidad las dos
+        # dirían índice 0. Con z, la primera declarada queda encima.
+        capa = {"shape": "circle", "resize": {"size": [30, 30]}}
+        base = self.construir([{**capa, "z": 2}, {**capa, "z": 1}, {"shape": "rect", "z": 0}])
+        plan = compose.plan(base, 7)
+        cajas = compose.cajas(base, plan, (400, 300), compose.prepare(base, plan, (400, 300)))
+        self.assertEqual([i for i, _ in cajas], [2, 1, 0])
+
+
 class Escalado(unittest.TestCase):
     def test_factor_por_area(self):
         base = config(reference="800x450")

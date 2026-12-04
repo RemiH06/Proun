@@ -36,6 +36,14 @@ export function useSpecState() {
     resolution: DEFAULT_RESOLUTION,
   })
 
+  // Capa elegida en la pila y en la vista previa. Lo que se agrega queda
+  // elegido, como en los programas de dibujo; si la elegida ya no existe
+  // (se borró, se importó otro JSON), cuenta la de más arriba.
+  const [seleccion, setSeleccion] = useState<string | null>(null)
+  const selectedId = state.layers.some((capa) => capa.id === seleccion)
+    ? seleccion
+    : (state.layers.at(-1)?.id ?? null)
+
   function update<K extends keyof SpecState>(key: K, value: SpecState[K]) {
     setState((s) => ({ ...s, [key]: value }))
   }
@@ -50,21 +58,29 @@ export function useSpecState() {
   // primera, se usa el botón "duplicar" del propio submenú, no el clic en
   // la miniatura.
   function toggleImage(path: string, name: string) {
+    // Si al final se quitó, este id no existe y la selección cae sola en la
+    // de más arriba.
+    const nueva = newImageLayer(path, name)
+    setSeleccion(nueva.id)
     setState((s) => {
       const yaEsta = s.layers.some((capa) => capa.kind === 'image' && capa.path === path)
       if (yaEsta) {
         return { ...s, layers: s.layers.filter((capa) => !(capa.kind === 'image' && capa.path === path)) }
       }
-      return { ...s, layers: [...s.layers, newImageLayer(path, name)] }
+      return { ...s, layers: [...s.layers, nueva] }
     })
   }
 
   function addShape(kind: ShapeKind) {
-    setState((s) => ({ ...s, layers: [...s.layers, newShapeLayer(kind)] }))
+    const nueva = newShapeLayer(kind)
+    setSeleccion(nueva.id)
+    setState((s) => ({ ...s, layers: [...s.layers, nueva] }))
   }
 
   function addText() {
-    setState((s) => ({ ...s, layers: [...s.layers, newTextLayer()] }))
+    const nueva = newTextLayer()
+    setSeleccion(nueva.id)
+    setState((s) => ({ ...s, layers: [...s.layers, nueva] }))
   }
 
   // A partir de acá se identifica la capa por `id`, no por `path`: puede
@@ -85,12 +101,28 @@ export function useSpecState() {
   // después del original, para que la misma imagen/figura/texto entre dos
   // veces al collage como dos capas que se pueden tocar por separado.
   function duplicateLayer(id: string) {
+    const nuevoId = crypto.randomUUID()
+    setSeleccion(nuevoId)
     setState((s) => {
       const indice = s.layers.findIndex((capa) => capa.id === id)
       if (indice === -1) return s
-      const copia = { ...s.layers[indice], id: crypto.randomUUID() }
+      const copia = { ...s.layers[indice], id: nuevoId }
       const layers = [...s.layers]
       layers.splice(indice + 1, 0, copia)
+      return { ...s, layers }
+    })
+  }
+
+  // Lleva la capa a otra posición de la lista, que es su orden de apilado
+  // (0 = fondo). Lo usan el arrastre de la lista de capas y sus botones.
+  function moveLayer(id: string, destino: number) {
+    setState((s) => {
+      const origen = s.layers.findIndex((capa) => capa.id === id)
+      const hasta = Math.max(0, Math.min(s.layers.length - 1, destino))
+      if (origen === -1 || origen === hasta) return s
+      const layers = [...s.layers]
+      const [capa] = layers.splice(origen, 1)
+      layers.splice(hasta, 0, capa)
       return { ...s, layers }
     })
   }
@@ -111,6 +143,8 @@ export function useSpecState() {
 
   return {
     state,
+    selectedId,
+    select: setSeleccion,
     update,
     reroll,
     toggleImage,
@@ -119,6 +153,7 @@ export function useSpecState() {
     updateLayer,
     removeLayer,
     duplicateLayer,
+    moveLayer,
     updateBackground,
     updateFinish,
     loadState,

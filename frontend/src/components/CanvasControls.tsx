@@ -1,6 +1,7 @@
 import { RESOLUTIONS } from '../api/client'
 import type { BackgroundConfig, BackgroundDirection, BackgroundMode, FinishConfig } from '../api/client'
 import { FinishControls } from './FinishControls'
+import { Seccion } from './Seccion'
 
 type Props = {
   resolution: string
@@ -38,8 +39,7 @@ export function CanvasControls({
   onUpdateFinish,
 }: Props) {
   return (
-    <section className="panel">
-      <h2>Fondo y acabado</h2>
+    <Seccion titulo="Fondo y acabado" abierta={false}>
 
       <div className="control-group">
         <span className="control-label">Dimensiones del canvas</span>
@@ -129,6 +129,6 @@ export function CanvasControls({
           onChange={(e) => onUpdateFinish({ stainAmount: Number(e.target.value) })}
         />
       </div>
-    </section>
+    </Seccion>
   )
 }

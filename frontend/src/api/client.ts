@@ -67,9 +67,10 @@ type CommonLayer = {
   repeat: RepeatConfig
   mosaic: MosaicConfig
   position: PositionConfig
-  // Orden de apilado: 0 = donde caiga por sorteo (igual que no declararlo).
-  // Más alto pinta más arriba (adelante), más bajo pinta más abajo (atrás).
-  z: number
+  // Ojo de la lista de capas. Oculta viaja con opacidad 0 en vez de no
+  // viajar: así el layout no reacomoda a las demás al ocultar una. El orden
+  // de apilado no vive en la capa: es su lugar en la lista (ver toBody).
+  visible: boolean
   // null = sin recortar. Si no, algo como "1:1" o "16:9".
   cropAspect: string | null
   // null = tamaño automático del layout (como hasta ahora). Si no, fracción
@@ -126,7 +127,7 @@ function commonDefaults(): CommonLayer {
     repeat: null,
     mosaic: null,
     position: null,
-    z: 0,
+    visible: true,
     cropAspect: null,
     resizeScale: null,
     resizeMode: 'fit',
@@ -164,6 +165,14 @@ function flipMode(cfg: CommonLayer): FlipMode {
   return 'none'
 }
 
+// JSON no distingue 1 de 1.0 y el motor lee un entero como píxeles
+// (proun/geometry.py::measure): toda fracción del lienzo que pueda caer en
+// un entero exacto (1 al arrastrar hasta el borde, "llenar marco") viaja
+// con un poquito de parte decimal. El 0 no importa: 0 px y 0% son lo mismo.
+function fraccion(valor: number): number {
+  return Number.isInteger(valor) && valor !== 0 ? valor + 0.0001 : valor
+}
+
 export function toLayerDict(cfg: LayerConfig): Record<string, unknown> {
   const layer: Record<string, unknown> = {}
 
@@ -190,7 +199,8 @@ export function toLayerDict(cfg: LayerConfig): Record<string, unknown> {
   if (cfg.angle !== 0 || cfg.flipH || cfg.flipV) {
     layer.rotate = { angles: [cfg.angle], flip: flipMode(cfg) }
   }
-  if (cfg.opacity !== 1) layer.opacity = cfg.opacity
+  if (!cfg.visible) layer.opacity = 0
+  else if (cfg.opacity !== 1) layer.opacity = cfg.opacity
   if (cfg.blend !== 'normal') layer.blend = cfg.blend
   if (cfg.color) layer.color = cfg.color
   if (cfg.repeat) {
@@ -210,9 +220,8 @@ export function toLayerDict(cfg: LayerConfig): Record<string, unknown> {
     layer.mosaic = { grid: [cfg.mosaic.cols, cfg.mosaic.rows], mirror: cfg.mosaic.mirror }
   }
   if (cfg.position) {
-    layer.position = [cfg.position.x, cfg.position.y]
+    layer.position = [fraccion(cfg.position.x), fraccion(cfg.position.y)]
   }
-  if (cfg.z !== 0) layer.z = cfg.z
   if (cfg.cropAspect) layer.crop = { aspect: cfg.cropAspect }
   if (cfg.resizeScale !== null) {
     // JSON no distingue 1 de 1.0: un valor entero exacto viajaría como
@@ -220,7 +229,7 @@ export function toLayerDict(cfg: LayerConfig): Record<string, unknown> {
     // lienzo (proun/geometry.py::measure trata int = px, float =
     // fracción). "llenar marco" manda justo ese 1, así que hay que
     // empujarlo un poquito para que siempre viaje con parte decimal.
-    const valor = Number.isInteger(cfg.resizeScale) ? cfg.resizeScale + 0.0001 : cfg.resizeScale
+    const valor = fraccion(cfg.resizeScale)
     layer.resize = { size: [valor, valor], mode: cfg.resizeMode }
   }
   if (cfg.stainAmount > 0) layer.stain = { amount: cfg.stainAmount }
@@ -358,7 +367,11 @@ async function readError(res: Response): Promise<string> {
 
 function toBody(p: PreviewParams) {
   return {
-    layers: p.layers.map(toLayerDict),
+    // El orden de la lista es el de apilado: la primera va al fondo y cada
+    // una pinta encima de la anterior. `z` explícito en todas para que el
+    // motor no sortee el orden con la semilla (la de índice 0 vale 0, que
+    // es lo mismo que no declararlo).
+    layers: p.layers.map((capa, i) => (i === 0 ? toLayerDict(capa) : { ...toLayerDict(capa), z: i })),
     layout_mode: p.layoutMode,
     color: p.color,
     recolor_mode: p.recolorMode,
@@ -392,14 +405,33 @@ export function thumbnailUrl(path: string, size = 160): string {
   return `/api/sources/thumbnail?path=${encodeURIComponent(path)}&size=${size}`
 }
 
-export async function preview(params: PreviewParams): Promise<Blob> {
+// Recuadro de una capa en la vista previa, en fracción del lienzo (0-1).
+export type Caja = { id: string; x: number; y: number; w: number; h: number }
+
+// La imagen y dónde cayó cada capa (cabecera X-Proun-Cajas de la API, en
+// orden de pintado: la última queda encima). El índice que manda la API se
+// traduce al `id` de la capa con la misma lista que se envió.
+export async function preview(params: PreviewParams): Promise<{ blob: Blob; cajas: Caja[] }> {
   const res = await fetch('/api/preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(toBody(params)),
   })
   if (!res.ok) throw new Error(await readError(res))
-  return res.blob()
+  let crudas: unknown = []
+  try {
+    crudas = JSON.parse(res.headers.get('X-Proun-Cajas') ?? '[]')
+  } catch {
+    // Sin cajas la vista previa se ve igual; solo no se puede arrastrar.
+  }
+  const cajas: Caja[] = []
+  if (Array.isArray(crudas)) {
+    for (const c of crudas) {
+      const capa = Array.isArray(c) ? params.layers[c[0]] : undefined
+      if (capa) cajas.push({ id: capa.id, x: c[1], y: c[2], w: c[3], h: c[4] })
+    }
+  }
+  return { blob: await res.blob(), cajas }
 }
 
 export async function exportImage(
@@ -740,7 +772,6 @@ function parseLayerDict(raw: Unknown, warnings: string[], indice: number): Layer
   if (Array.isArray(raw.position) && raw.position.length === 2) {
     base.position = { x: Number(raw.position[0]), y: Number(raw.position[1]) }
   }
-  if (typeof raw.z === 'number') base.z = raw.z
   base.finish = parseFinishDict(raw.finish)
 
   if (esObjeto(raw.crop) && typeof raw.crop.aspect === 'string') {
@@ -808,12 +839,21 @@ export function parseSpecJson(data: Unknown): { spec: PreviewParams; warnings: s
     : 'duotone'
 
   const fuentes = Array.isArray(data.sources) ? data.sources : []
-  const layers: LayerConfig[] = []
+  const conZ: { layer: LayerConfig; z: number | null }[] = []
   fuentes.forEach((cruda, indice) => {
     if (!esObjeto(cruda)) return
     const layer = parseLayerDict(cruda, warnings, indice)
-    if (layer) layers.push(layer)
+    if (layer) conZ.push({ layer, z: typeof cruda.z === 'number' ? cruda.z : null })
   })
+  // El editor apila en el orden de la lista. Se ordena por `z` (sort
+  // estable: sin z cuenta como 0, igual que en el motor); si hay empates, en
+  // el archivo ese orden lo sorteaba la semilla y aquí queda el declarado.
+  conZ.sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+  const zs = conZ.map((c) => c.z ?? 0)
+  if (new Set(zs).size < zs.length) {
+    warnings.push('hay capas con el mismo z (o sin z): en el archivo su orden de apilado lo sorteaba la semilla, el editor las apila en el orden en que aparecen')
+  }
+  const layers = conZ.map((c) => c.layer)
 
   return {
     spec: {

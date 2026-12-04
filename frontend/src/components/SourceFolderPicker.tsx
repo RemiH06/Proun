@@ -5,6 +5,7 @@ import {
   thumbnailUrl,
   type SourceImage,
 } from '../api/client'
+import { Seccion } from './Seccion'
 
 type Props = {
   value: string
@@ -44,8 +45,7 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
   const ocultas = images.length - visibles.length
 
   return (
-    <section className="panel">
-      <h2>Fuentes</h2>
+    <Seccion titulo="Fuentes">
       <div className="row">
         <input
           type="text"
@@ -59,9 +59,9 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
         </button>
       </div>
       <p className="muted">
-        Escribe una ruta (relativa a la carpeta del proyecto, o absoluta) y presiona "buscar". No
-        hay explorador de carpetas nativo del sistema operativo todavía, es una ruta de texto. Haz
-        clic en una miniatura para agregarla o quitarla del collage.
+        Escribe una carpeta dentro de <code>fuentes</code> o <code>wallpapers</code> (por ejemplo{' '}
+        <code>fuentes/museos</code>) y presiona "buscar". Haz clic en una miniatura para agregarla
+        o quitarla del collage.
       </p>
       {error && <p className="error">{error}</p>}
       {resolvedPath !== null && (
@@ -101,6 +101,6 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
           </div>
         </>
       )}
-    </section>
+    </Seccion>
   )
 }

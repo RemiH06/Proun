@@ -1,0 +1,54 @@
+# CI de Proun. Las pruebas corren en cada push y PR. Si pasan en un push a main, otro job (que no corre código
+# del proyecto) adelanta la rama `verde` a ese commit; Pixilate solo despliega lo que hay en `verde`
+# (cd.sh de 29.Bakery). Acciones solo de GitHub y fijadas por SHA, sin secretos.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      # El frontend primero: la prueba que revisa que la API sirve frontend/dist lo necesita construido
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: node --test worker/docs.test.mjs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # Lo mismo que la imagen publicada, más httpx para el TestClient de FastAPI
+      - run: pip install -r requirements-servidor.txt httpx==0.28.1
+      - run: python -m unittest discover -s tests
+
+  verde:
+    needs: pruebas
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Sin --force: si `verde` no es ancestro de este commit, el push falla en vez de reescribir la rama.
+      - run: git push origin "${GITHUB_SHA}:refs/heads/verde"

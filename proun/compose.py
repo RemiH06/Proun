@@ -269,22 +269,45 @@ def render(spec: Spec, current: Plan, resolution: tuple[int, int], main,
             tile = finish.apply(tile, placement.color or main, layer.finish,
                                 random.Random(current.seed * 1_000_003 + indice + 700_001))
             tile.putalpha(alfa)
-        if layer.cover:
-            position = (0, 0)
-        elif base.position is not None:
-            position = base.position
-        elif placement.layer.position is not None:
-            position = layout.explicit(
-                placement.layer.position, tile.size, resolution, placement.layer.anchor
-            )
-        else:
-            position = layout.to_pixels(placement.center, tile.size, resolution)
-            if layer.bleed is not None:
-                position = layout.clamp(position, tile.size, resolution, layer.bleed)
+        position = _position(placement, base, tile.size, resolution)
         blend.composite(canvas, tile, position,
                         mode=placement.layer.blend, opacity=placement.layer.opacity)
 
     return finish.apply(canvas, main, spec.finish, random.Random(current.seed))
+
+
+def _position(placement: Placement, base: Shaped, size: tuple[int, int],
+              resolution: tuple[int, int]) -> tuple[int, int]:
+    """Esquina superior izquierda donde se pega la capa. La comparten `render`
+    y `cajas`, para que lo que se dibuja y lo que se reporta no se separen."""
+    layer = placement.layer
+    if layer.cover:
+        return (0, 0)
+    if base.position is not None:
+        return base.position
+    if layer.position is not None:
+        return layout.explicit(layer.position, size, resolution, layer.anchor)
+    position = layout.to_pixels(placement.center, size, resolution)
+    if layer.bleed is not None:
+        position = layout.clamp(position, size, resolution, layer.bleed)
+    return position
+
+
+def cajas(spec: Spec, current: Plan, resolution: tuple[int, int],
+          shaped: tuple[Shaped, ...]) -> list[tuple[int, tuple[int, int, int, int]]]:
+    """Dónde cae cada capa: `(índice en spec.sources, (x, y, ancho, alto))` en
+    píxeles, en orden de pintado (la última queda encima). Es el recuadro del
+    tile, transparencia incluida. El índice se busca por identidad y no por
+    igualdad, porque dos capas duplicadas con los mismos ajustes son iguales.
+    Sirve para que el GUI sepa qué capa hay bajo el puntero."""
+    indices = {id(layer): i for i, layer in enumerate(spec.sources)}
+    resultado = []
+    for placement, base in zip(current.placements, shaped):
+        # El recoloreado y el acabado no cambian el tamaño del tile.
+        size = base.tonal.size
+        x, y = _position(placement, base, size, resolution)
+        resultado.append((indices[id(placement.layer)], (x, y, size[0], size[1])))
+    return resultado
 
 
 def save(image: Image.Image, path: Path, fmt: str = "png", quality: int = 92,
