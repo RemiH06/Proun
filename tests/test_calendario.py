@@ -1,4 +1,4 @@
-"""Pruebas de calendario.py (script de la raíz del proyecto, no proun/)."""
+"""Pruebas de scripts/calendario.py (script suelto, no parte de proun/)."""
 
 import contextlib
 import io
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 
-import calendario
+from scripts import calendario
 from proun.errors import SpecError
 
 RAIZ = Path(tempfile.mkdtemp(prefix="proun-calendario-"))

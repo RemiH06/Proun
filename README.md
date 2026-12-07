@@ -37,8 +37,7 @@ que un Proun: un plano de tránsito y no necesariamente arte.
 ```
 
 La normalización de paleta es agresiva por diseño: espera que se lo digas si
-el resultado te parece demasiado uniforme. `PENDIENTES.md` documenta cada
-límite conocido en vez de esconderlo.
+el resultado te parece demasiado uniforme.
 
 ## Installation
 
@@ -120,5 +119,5 @@ Documentación con más ejemplos en [remih06.github.io/Proun](https://remih06.gi
 
 ## Future Features
 
-Nada decidido todavía. `PENDIENTES.md` es el lugar donde algo se vuelve
-"decidido".
+- v3.0: cada quien sube sus imágenes desde la página, con espacio y cuota
+  propios, en vez de leer una carpeta del servidor

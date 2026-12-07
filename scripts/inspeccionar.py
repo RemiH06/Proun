@@ -1,5 +1,5 @@
 """Lista cada imagen en fuentes/ con su tamaño y proporción. Corre desde la
-raíz del proyecto: python inspeccionar.py > dimensiones.txt
+raíz del proyecto: python -m scripts.inspeccionar > dimensiones.txt
 """
 import pathlib
 from PIL import Image

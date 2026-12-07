@@ -3,7 +3,7 @@
 con la grilla de días de ese mes debajo, todo en un solo PDF de varias
 páginas. Corre desde la raíz del proyecto:
 
-    python calendario.py --sources fuentes/ --year 2027 --out calendario.pdf
+    python -m scripts.calendario --sources fuentes/ --year 2027 --out calendario.pdf
 
 Las imágenes salen de `fuentes/` o de wallpapers ya generados, lo mismo que
 acepta `--images` en `proun/cli.py` (archivos, carpetas o globs). Si hay más
