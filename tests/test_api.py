@@ -240,10 +240,10 @@ class TopesDeLaApi(unittest.TestCase):
         salida = RAIZ / "con_cuota"
         with patch.dict(os.environ, {"PROUN_CUOTA_MB": "0"}):
             resp = client.post("/api/export", json=cuerpo(resolution="320x200", output=str(salida)))
-            self.assertEqual(resp.status_code, 400)
-            self.assertIn("ocupa más de", resp.json()["detail"])
+            self.assertEqual(resp.status_code, 507)
+            self.assertIn("ocupa", resp.json()["detail"])
             recolor = client.post("/api/recolor/export-all", json={"path": str(WALLPAPER)})
-            self.assertEqual(recolor.status_code, 400)
+            self.assertEqual(recolor.status_code, 507)
         self.assertFalse(salida.exists())
 
     def test_sin_cuota_escribe_como_siempre(self):
@@ -424,6 +424,16 @@ class TokenDeAccess(unittest.TestCase):
         self.assertEqual(client.get("/api/sources/used", headers=b).json()["paths"], [])
         self.assertEqual(sorted(p.name for p in carpeta_a.rglob("*") if p.is_file()), ["propia.png", "w.json"])
 
+    def test_la_subida_cae_en_la_carpeta_de_quien_sube(self):
+        imagen = io.BytesIO()
+        Image.new("RGB", (8, 8)).save(imagen, format="PNG")
+        resp = client.put("/api/imagenes", params={"nombre": "mia.png"}, content=imagen.getvalue(),
+                          headers={access.ENCABEZADO: self.token(email="c@ejemplo.com")})
+        carpeta = USUARIOS / paths.id_de_correo("c@ejemplo.com")
+        self.addCleanup(shutil.rmtree, carpeta, True)
+        self.assertEqual(resp.status_code, 201, resp.text)
+        self.assertEqual(Path(resp.json()["path"]), carpeta / "imagenes" / "mia.png")
+
     def test_configuracion_desde_el_entorno(self):
         with patch.dict(os.environ, {"PROUN_ACCESS_EQUIPO": "", "PROUN_ACCESS_AUD": ""}):
             self.assertIsNone(access.desde_entorno())
@@ -507,6 +517,116 @@ class FiguraIso(unittest.TestCase):
         ]))
         self.assertEqual(resp.status_code, 400)
         self.assertIn("entero entre", resp.json()["detail"])
+
+
+def bytes_de(imagen, formato, **opciones):
+    buffer = io.BytesIO()
+    imagen.save(buffer, format=formato, **opciones)
+    return buffer.getvalue()
+
+
+class Subida(unittest.TestCase):
+    """PUT /api/imagenes (api/routes_imagenes.py): lo guardado siempre es una
+    imagen vuelta a codificar, sin metadatos, dentro de imagenes/."""
+
+    def setUp(self):
+        shutil.rmtree(RAIZ / "imagenes", ignore_errors=True)
+
+    def subir(self, datos, nombre="foto.jpg", **params):
+        return client.put("/api/imagenes", params={"nombre": nombre, **params}, content=datos)
+
+    def test_jpeg_sin_exif_y_enderezado(self):
+        exif = Image.Exif()
+        exif[0x0112] = 6  # orientación: girar 90° para verla derecha
+        exif[0x8825] = {1: "N", 2: (20.0, 40.0, 0.0)}  # GPS
+        resp = self.subir(bytes_de(Image.new("RGB", (40, 20), (200, 30, 30)), "JPEG", exif=exif))
+        self.assertEqual(resp.status_code, 201, resp.text)
+        guardada = Path(resp.json()["path"])
+        self.assertEqual(guardada, RAIZ / "imagenes" / "foto.jpg")
+        with Image.open(guardada) as imagen:
+            self.assertEqual(imagen.size, (20, 40))
+            self.assertEqual(len(imagen.getexif()), 0)
+        self.assertEqual(resp.json()["bytes"], guardada.stat().st_size)
+
+    def test_la_extension_la_decide_el_contenido(self):
+        transparente = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        resp = self.subir(bytes_de(transparente, "PNG"), nombre="Mi Foto!.jpg")
+        self.assertEqual(resp.status_code, 201, resp.text)
+        self.assertEqual(resp.json()["name"], "mi_foto.png")
+        with Image.open(resp.json()["path"]) as imagen:
+            self.assertEqual((imagen.format, imagen.mode), ("PNG", "RGBA"))
+
+    def test_webp_entra(self):
+        resp = self.subir(bytes_de(Image.new("RGB", (16, 16)), "WEBP"), nombre="x.webp")
+        self.assertEqual(resp.status_code, 201, resp.text)
+
+    def test_mismo_nombre_no_pisa(self):
+        datos = bytes_de(Image.new("RGB", (8, 8)), "PNG")
+        nombres = [self.subir(datos, nombre="repetida.png").json()["name"] for _ in range(3)]
+        self.assertEqual(nombres, ["repetida.png", "repetida_2.png", "repetida_3.png"])
+
+    def test_album_saneado(self):
+        resp = self.subir(bytes_de(Image.new("RGB", (8, 8)), "PNG"), album="Mis Fotos!")
+        self.assertEqual(Path(resp.json()["path"]).parent, RAIZ / "imagenes" / "mis_fotos")
+        self.assertEqual(self.subir(bytes_de(Image.new("RGB", (8, 8)), "PNG"), album="!!!").status_code, 400)
+
+    def test_lo_que_no_es_imagen_permitida_da_415(self):
+        casos = {
+            "texto": b"<script>alert(1)</script>",
+            "gif": bytes_de(Image.new("P", (8, 8)), "GIF"),
+            "bmp": bytes_de(Image.new("RGB", (8, 8)), "BMP"),
+            "jpeg truncado": bytes_de(Image.new("RGB", (64, 64)), "JPEG")[:40],
+        }
+        for caso, datos in casos.items():
+            self.assertEqual(self.subir(datos).status_code, 415, caso)
+        self.assertEqual(list((RAIZ / "imagenes").rglob("*.*")), [])
+
+    def test_animada_da_415(self):
+        cuadros = [Image.new("RGB", (8, 8), (i * 80, 0, 0)) for i in range(3)]
+        datos = bytes_de(cuadros[0], "PNG", save_all=True, append_images=cuadros[1:])
+        self.assertEqual(self.subir(datos, nombre="a.png").status_code, 415)
+
+    def test_mas_de_40_mp_da_413_sin_decodificar(self):
+        # 48 MP en blanco y negro: unos KB en disco, la bomba que frena el tope.
+        datos = bytes_de(Image.new("1", (8000, 6000)), "PNG")
+        self.assertLess(len(datos), 1_000_000)
+        resp = self.subir(datos, nombre="bomba.png")
+        self.assertEqual(resp.status_code, 413)
+        self.assertIn("MP", resp.json()["detail"])
+
+    def test_mas_de_25_mb_da_413(self):
+        self.assertEqual(self.subir(b"\0" * (25 * 1024 * 1024 + 1)).status_code, 413)
+
+        def por_trozos():
+            for _ in range(26):
+                yield b"\0" * (1024 * 1024)
+
+        # Sin Content-Length: el tope se aplica leyendo.
+        self.assertEqual(client.put("/api/imagenes", params={"nombre": "a.png"},
+                                    content=por_trozos()).status_code, 413)
+
+    def test_mas_de_1_mb_si_pasa(self):
+        # El tope global de 1 MB del cuerpo no aplica a esta ruta.
+        ruido = Image.frombytes("RGB", (700, 700), os.urandom(700 * 700 * 3))
+        datos = bytes_de(ruido, "PNG")
+        self.assertGreater(len(datos), 1_000_000)
+        self.assertEqual(self.subir(datos, nombre="ruido.png").status_code, 201)
+
+    def test_vacio_da_400(self):
+        self.assertEqual(self.subir(b"").status_code, 400)
+
+    def test_cuota_llena_da_507_y_no_escribe(self):
+        with patch.dict(os.environ, {"PROUN_CUOTA_MB": "0"}):
+            resp = self.subir(bytes_de(Image.new("RGB", (8, 8)), "PNG"))
+        self.assertEqual(resp.status_code, 507)
+        self.assertFalse(any((RAIZ / "imagenes").rglob("*.*")))
+
+    def test_cuota_reporta_uso_y_tope(self):
+        self.assertIsNone(client.get("/api/cuota").json()["tope"])
+        with patch.dict(os.environ, {"PROUN_CUOTA_MB": "1024"}):
+            datos = client.get("/api/cuota").json()
+        self.assertEqual(datos["tope"], 1024 * 1024 * 1024)
+        self.assertGreater(datos["usado"], 0)
 
 
 class Fuentes(unittest.TestCase):

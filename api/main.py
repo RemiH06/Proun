@@ -19,7 +19,7 @@ from proun import layout
 from proun.errors import SpecError
 from proun.ops import blend, iso, recolor, shapes
 
-from . import access, paths, routes_recolor, routes_render, routes_sources
+from . import access, paths, routes_imagenes, routes_recolor, routes_render, routes_sources
 from .paths import PROJECT_ROOT
 
 # Sin Swagger/ReDoc/OpenAPI: `/docs` es la landing en el sitio publicado, y
@@ -28,6 +28,7 @@ app = FastAPI(title="Proun API", docs_url=None, redoc_url=None, openapi_url=None
 app.include_router(routes_sources.router, prefix="/api")
 app.include_router(routes_render.router, prefix="/api")
 app.include_router(routes_recolor.router, prefix="/api")
+app.include_router(routes_imagenes.router, prefix="/api")
 
 
 @app.get("/api/options")
@@ -53,6 +54,13 @@ async def _spec_error_handler(request: Request, exc: SpecError) -> JSONResponse:
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
+@app.exception_handler(paths.CuotaLlena)
+async def _cuota_llena(request: Request, exc: paths.CuotaLlena) -> JSONResponse:
+    # Starlette busca el manejador por la jerarquía de la excepción: este,
+    # más específico, gana sobre el de SpecError.
+    return JSONResponse(status_code=507, content={"detail": str(exc)})
+
+
 # Un spec real del editor pesa unos KB: 1 MB sobra y corta cuerpos gigantes
 # antes de que Pydantic los parsee. Solo mira Content-Length (Cloudflare lo
 # manda); un cuerpo por chunks sin ese encabezado no se frena aquí.
@@ -61,6 +69,9 @@ MAX_CUERPO = 1_000_000
 
 @app.middleware("http")
 async def _tope_de_cuerpo(request: Request, call_next):
+    if request.method == "PUT" and request.url.path == "/api/imagenes":
+        # La subida tiene su propio tope (25 MB) y lo aplica leyendo por trozos.
+        return await call_next(request)
     largo = request.headers.get("content-length", "")
     if largo.isdigit() and int(largo) > MAX_CUERPO:
         return JSONResponse(status_code=413, content={"detail": "la petición pesa más de 1 MB"})

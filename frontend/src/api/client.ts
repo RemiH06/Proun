@@ -405,6 +405,32 @@ export function thumbnailUrl(path: string, size = 160): string {
   return `/api/sources/thumbnail?path=${encodeURIComponent(path)}&size=${size}`
 }
 
+// Lo que acepta PUT /api/imagenes (api/routes_imagenes.py): el servidor
+// revisa el contenido real, esto solo filtra el diálogo de archivos.
+export const FORMATOS_SUBIDA = 'image/jpeg,image/png,image/webp'
+export const MAX_BYTES_SUBIDA = 25 * 1024 * 1024
+
+// Un archivo por petición, crudo en el cuerpo (sin multipart).
+export async function subirImagen(archivo: File, album = ''): Promise<SourceImage> {
+  const params = new URLSearchParams({ nombre: archivo.name, album })
+  const res = await fetch(`/api/imagenes?${params}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': archivo.type || 'application/octet-stream' },
+    body: archivo,
+  })
+  if (!res.ok) throw new Error(await readError(res))
+  const datos = await res.json()
+  return { path: datos.path, name: datos.name }
+}
+
+export type Cuota = { usado: number; tope: number | null }
+
+export async function fetchCuota(): Promise<Cuota> {
+  const res = await fetch('/api/cuota')
+  if (!res.ok) throw new Error(await readError(res))
+  return res.json()
+}
+
 // Recuadro de una capa en la vista previa, en fracción del lienzo (0-1).
 export type Caja = { id: string; x: number; y: number; w: number; h: number }
 

@@ -153,6 +153,21 @@
   font-size: 0.85rem;
 }
 
+.zona-subida {
+  border: 2px dashed var(--line);
+  padding: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.zona-subida.encima {
+  border-color: var(--red);
+  border-style: solid;
+}
+
+.zona-subida p {
+  margin: 0.4rem 0 0;
+}
+
 .thumbs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));

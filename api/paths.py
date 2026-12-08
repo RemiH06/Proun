@@ -68,18 +68,28 @@ def resolve_sources_path(path: str) -> str:
     return str(ruta)
 
 
-def revisar_cuota(destino) -> None:
-    """Rechaza escribir si la carpeta del usuario que contiene a `destino`
-    ya ocupa más de `PROUN_CUOTA_MB`. Sin la variable no hay cuota (uso
-    local). No se usa el espacio libre del disco: dentro del WSL de
-    Pixilate, `df` reporta el disco virtual entero, no lo que de verdad
+class CuotaLlena(SpecError):
+    """La carpeta del usuario no tiene lugar: 507 en vez de 400 (api/main.py)."""
+
+
+def uso() -> tuple[int, int | None]:
+    """Bytes que ocupa la carpeta del usuario y su tope (`PROUN_CUOTA_MB`,
+    `None` sin cuota). No se usa el espacio libre del disco: dentro del WSL
+    de Pixilate, `df` reporta el disco virtual entero, no lo que de verdad
     queda en C:."""
-    cuota = os.environ.get("PROUN_CUOTA_MB")
-    if not cuota:
-        return
     raiz = raiz_del_usuario()
-    if not Path(destino).resolve().is_relative_to(raiz):
-        raise SpecError(f"la ruta está fuera de las carpetas permitidas: {destino}")
     usado = sum(f.stat().st_size for f in raiz.rglob("*") if f.is_file())
-    if usado > int(cuota) * 1024 * 1024:
-        raise SpecError(f"tu carpeta ya ocupa más de {cuota} MB: borra wallpapers viejos")
+    cuota = os.environ.get("PROUN_CUOTA_MB")
+    return usado, int(cuota) * 1024 * 1024 if cuota else None
+
+
+def revisar_cuota(destino, extra: int = 0) -> None:
+    """Rechaza escribir en `destino` si la carpeta del usuario, con `extra`
+    bytes más, pasaría su cuota. Para un export no se sabe el tamaño antes
+    de renderizar (`extra` 0): se frena cuando ya está por encima."""
+    if not Path(destino).resolve().is_relative_to(raiz_del_usuario()):
+        raise SpecError(f"la ruta está fuera de las carpetas permitidas: {destino}")
+    usado, tope = uso()
+    if tope is not None and usado + extra > tope:
+        raise CuotaLlena(f"tu carpeta ya ocupa {usado // 1024 // 1024} de {tope // 1024 // 1024} MB: "
+                         "borra imágenes o wallpapers viejos")
