@@ -70,6 +70,11 @@ def tearDownModule():
     shutil.rmtree(USUARIOS, ignore_errors=True)
 
 
+def rel(ruta, raiz=None) -> str:
+    """Cómo devuelve la API una ruta: relativa a la carpeta del usuario."""
+    return Path(ruta).resolve().relative_to(raiz or RAIZ).as_posix()
+
+
 def capas(*overrides):
     """Una capa de imagen por override (dict de ajustes, "src" se agrega
     solo). Sin overrides, las cuatro fotos de prueba sin ajustes propios."""
@@ -106,15 +111,23 @@ class ImagenesUsadas(unittest.TestCase):
         self.escribir(self.carpeta / "1920x1080" / "atardecer" / "atardecer.json", json.dumps({
             "sources": [{"src": str(ARCHIVOS[0])}, {"shape": "circle"}, {"src": str(ARCHIVOS[1])}],
         }))
-        self.assertEqual(usadas_en(self.carpeta),
-                         sorted(str(Path(a).resolve()) for a in ARCHIVOS[:2]))
+        self.assertEqual(usadas_en(self.carpeta), sorted(rel(a) for a in ARCHIVOS[:2]))
+
+    def test_src_relativo_se_lee_desde_la_carpeta_del_json(self):
+        """Así los escribe el export (y los lee la CLI con --spec)."""
+        json_ = self.carpeta / "1920x1080" / "atardecer" / "atardecer.json"
+        self.escribir(json_, json.dumps({"sources": [
+            {"src": Path(os.path.relpath(ARCHIVOS[0], json_.parent)).as_posix()},
+            {"src": "../../../../../../fuera.png"},
+        ]}))
+        self.assertEqual(usadas_en(self.carpeta), [rel(ARCHIVOS[0])])
 
     def test_salta_json_roto_y_sin_sources(self):
         self.escribir(self.carpeta / "roto.json", "{no es json")
         self.escribir(self.carpeta / "sin_capas.json", json.dumps({"seeds": [1]}))
         self.escribir(self.carpeta / "1920x1080" / "bueno.json", json.dumps(
             {"sources": [{"src": str(ARCHIVOS[2])}]}))
-        self.assertEqual(usadas_en(self.carpeta), [str(Path(ARCHIVOS[2]).resolve())])
+        self.assertEqual(usadas_en(self.carpeta), [rel(ARCHIVOS[2])])
 
     def test_ignora_archivos_que_no_son_json(self):
         self.escribir(self.carpeta / "nota.txt", json.dumps(
@@ -140,7 +153,17 @@ class RutasDeFuentes(unittest.TestCase):
 
     def test_el_endpoint_devuelve_la_ruta_ya_resuelta(self):
         resp = client.get("/api/sources", params={"path": "fuentes"})
-        self.assertEqual(resp.json()["path"], str(RAIZ / "fuentes"))
+        self.assertEqual(resp.json()["path"], "fuentes")
+
+    def test_los_errores_no_dicen_donde_vive_la_carpeta(self):
+        (RAIZ / "imagenes" / "falsa.png").write_bytes(b"no es imagen")
+        self.addCleanup((RAIZ / "imagenes" / "falsa.png").unlink)
+        resp = client.post("/api/preview", json=cuerpo(layers=[{"src": "imagenes/falsa.png"}]))
+        self.assertEqual(resp.status_code, 400)
+        # Sobre `detail` ya decodificado: en `text` el JSON duplica las
+        # diagonales invertidas de Windows y la comparación no vería nada.
+        self.assertNotIn(str(USUARIOS), resp.json()["detail"])
+        self.assertIn("falsa.png", resp.json()["detail"])
 
     def test_la_carpeta_del_usuario_nace_con_imagenes_y_wallpapers(self):
         resp = client.get("/api/sources", params={"path": "imagenes"})
@@ -258,7 +281,7 @@ class TopesDeLaApi(unittest.TestCase):
         resp = client.post("/api/recolor/export", json={
             "path": str(origen), "mode": "duotone", "name": "Mi Nombre!.."})
         self.assertEqual(resp.status_code, 200, resp.text)
-        self.assertEqual(Path(resp.headers["x-export-path"]).name, "sufijo_mi_nombre.png")
+        self.assertEqual((RAIZ / resp.headers["x-export-path"]).name, "sufijo_mi_nombre.png")
 
 
 class SitioPublicado(unittest.TestCase):
@@ -398,11 +421,12 @@ class TokenDeAccess(unittest.TestCase):
 
         # A: el usuario llega hasta la ruta (el ContextVar cruza al hilo).
         listado = client.get("/api/sources", params={"path": "imagenes"}, headers=a)
-        self.assertEqual(listado.json()["path"], str(foto.parent))
-        self.assertEqual([i["path"] for i in listado.json()["images"]], [str(foto)])
+        self.assertEqual(listado.json()["path"], "imagenes")
+        self.assertEqual([i["path"] for i in listado.json()["images"]], ["imagenes/propia.png"])
+        self.assertNotIn(carpeta_a.name, listado.text)
         self.assertEqual(client.get("/api/sources/thumbnail", params={"path": str(foto)},
                                     headers=a).status_code, 200)
-        self.assertEqual(client.get("/api/sources/used", headers=a).json()["paths"], [str(foto.resolve())])
+        self.assertEqual(client.get("/api/sources/used", headers=a).json()["paths"], ["imagenes/propia.png"])
 
         rechazos = {
             "listar": client.get("/api/sources", params={"path": str(foto.parent)}, headers=b),
@@ -432,7 +456,7 @@ class TokenDeAccess(unittest.TestCase):
         carpeta = USUARIOS / paths.id_de_correo("c@ejemplo.com")
         self.addCleanup(shutil.rmtree, carpeta, True)
         self.assertEqual(resp.status_code, 201, resp.text)
-        self.assertEqual(Path(resp.json()["path"]), carpeta / "imagenes" / "mia.png")
+        self.assertEqual(resp.json()["path"], "imagenes/mia.png")
 
     def test_configuracion_desde_el_entorno(self):
         with patch.dict(os.environ, {"PROUN_ACCESS_EQUIPO": "", "PROUN_ACCESS_AUD": ""}):
@@ -541,7 +565,7 @@ class Subida(unittest.TestCase):
         exif[0x8825] = {1: "N", 2: (20.0, 40.0, 0.0)}  # GPS
         resp = self.subir(bytes_de(Image.new("RGB", (40, 20), (200, 30, 30)), "JPEG", exif=exif))
         self.assertEqual(resp.status_code, 201, resp.text)
-        guardada = Path(resp.json()["path"])
+        guardada = RAIZ / resp.json()["path"]
         self.assertEqual(guardada, RAIZ / "imagenes" / "foto.jpg")
         with Image.open(guardada) as imagen:
             self.assertEqual(imagen.size, (20, 40))
@@ -553,7 +577,7 @@ class Subida(unittest.TestCase):
         resp = self.subir(bytes_de(transparente, "PNG"), nombre="Mi Foto!.jpg")
         self.assertEqual(resp.status_code, 201, resp.text)
         self.assertEqual(resp.json()["name"], "mi_foto.png")
-        with Image.open(resp.json()["path"]) as imagen:
+        with Image.open(RAIZ / resp.json()["path"]) as imagen:
             self.assertEqual((imagen.format, imagen.mode), ("PNG", "RGBA"))
 
     def test_webp_entra(self):
@@ -567,7 +591,7 @@ class Subida(unittest.TestCase):
 
     def test_album_saneado(self):
         resp = self.subir(bytes_de(Image.new("RGB", (8, 8)), "PNG"), album="Mis Fotos!")
-        self.assertEqual(Path(resp.json()["path"]).parent, RAIZ / "imagenes" / "mis_fotos")
+        self.assertEqual(resp.json()["path"], "imagenes/mis_fotos/foto.png")
         self.assertEqual(self.subir(bytes_de(Image.new("RGB", (8, 8)), "PNG"), album="!!!").status_code, 400)
 
     def test_lo_que_no_es_imagen_permitida_da_415(self):
@@ -715,7 +739,7 @@ class Fuentes(unittest.TestCase):
         resp = client.get("/api/sources", params={"path": str(FUENTES)})
         self.assertEqual(resp.status_code, 200)
         datos = resp.json()
-        esperado = {str(p) for p in loading.expand([str(FUENTES)])}
+        esperado = {rel(p) for p in loading.expand([str(FUENTES)])}
         self.assertEqual({img["path"] for img in datos["images"]}, esperado)
         self.assertEqual(datos["count"], len(esperado))
 
@@ -982,7 +1006,7 @@ class Export(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         imagen = Image.open(io.BytesIO(resp.content))
         self.assertEqual(imagen.size, (320, 200))
-        destino = Path(resp.headers["x-export-path"])
+        destino = (RAIZ / resp.headers["x-export-path"])
         self.assertTrue(destino.is_file())
         self.assertTrue(destino.is_relative_to(salida))
 
@@ -991,25 +1015,30 @@ class Export(unittest.TestCase):
         resp = client.post("/api/export", json=cuerpo(
             resolution="320x200", output=str(salida), seed=999999,
         ))
-        destino = Path(resp.headers["x-export-path"])
+        destino = (RAIZ / resp.headers["x-export-path"])
         self.assertEqual(destino.parent.name, "wp_3ba7ff_999999")
         self.assertEqual(destino.name, "wp_3ba7ff_999999.png")
 
     def test_la_carpeta_lleva_tambien_el_json_de_la_spec(self):
         salida = RAIZ / "con_json"
         resp = client.post("/api/export", json=cuerpo(resolution="320x200", output=str(salida)))
-        destino = Path(resp.headers["x-export-path"])
+        destino = (RAIZ / resp.headers["x-export-path"])
         json_path = destino.with_suffix(".json")
         self.assertTrue(json_path.is_file())
         guardado = json.loads(json_path.read_text(encoding="utf-8"))
         self.assertEqual(guardado["resolutions"], ["320x200"])
+        # `src` relativo al propio JSON: sin rutas del servidor, y la CLI
+        # (`--spec`, que las resuelve junto al archivo) lo lee tal cual.
+        self.assertFalse(Path(guardado["sources"][0]["src"]).is_absolute())
+        reconstruida = spec_module.build(spec_module.load(json_path))
+        self.assertEqual(Path(reconstruida.sources[0].src).resolve(), Path(ARCHIVOS[0]).resolve())
 
     def test_nombre_propio_sanea_la_carpeta(self):
         salida = RAIZ / "con_nombre"
         resp = client.post("/api/export", json=cuerpo(
             resolution="320x200", output=str(salida), name="¡Atardecer Rojo!",
         ))
-        destino = Path(resp.headers["x-export-path"])
+        destino = (RAIZ / resp.headers["x-export-path"])
         self.assertEqual(destino.parent.name, "atardecer_rojo")
         self.assertEqual(destino.name, "atardecer_rojo.png")
 
@@ -1022,10 +1051,10 @@ class Export(unittest.TestCase):
             resolution="320x200", output=str(salida), name="mismo", color="#d94f3d",
         ))
         self.assertEqual(
-            Path(primero.headers["x-export-path"]).parent,
-            Path(segundo.headers["x-export-path"]).parent,
+            (RAIZ / primero.headers["x-export-path"]).parent,
+            (RAIZ / segundo.headers["x-export-path"]).parent,
         )
-        carpeta = Path(segundo.headers["x-export-path"]).parent
+        carpeta = (RAIZ / segundo.headers["x-export-path"]).parent
         self.assertEqual(len(list(carpeta.iterdir())), 2)  # imagen + json, no acumula
 
 
@@ -1049,6 +1078,12 @@ class Spec(unittest.TestCase):
         # que poder volver a leerla, igual que --spec en la CLI.
         resp = client.post("/api/spec", json=cuerpo(layers=capas({"z": 3})))
         datos = resp.json()
+        # Las rutas salen relativas a la carpeta del usuario, sin nada del
+        # servidor: ancladas ahí, el motor la reconstruye.
+        self.assertEqual(datos["sources"][0]["src"], rel(ARCHIVOS[0]))
+        self.assertNotIn(str(USUARIOS), json.dumps(datos["sources"]))
+        for capa in datos["sources"]:
+            capa["src"] = str(RAIZ / capa["src"])
         reconstruida = spec_module.build(datos)
         self.assertEqual(reconstruida.sources[0].z, 3)
 
@@ -1111,7 +1146,7 @@ class Recolor(unittest.TestCase):
         Image.linear_gradient("L").resize((32, 32)).convert("RGB").save(origen)
         resp = client.post("/api/recolor/export", json={"path": str(origen)})
         self.assertEqual(resp.status_code, 200)
-        destino = Path(resp.headers["x-export-path"])
+        destino = (RAIZ / resp.headers["x-export-path"])
         self.assertEqual(destino, origen.with_stem("propio_inferno"))
         self.assertTrue(destino.is_file())
 
@@ -1127,7 +1162,7 @@ class Recolor(unittest.TestCase):
         Image.linear_gradient("L").resize((32, 32)).convert("RGB").save(origen)
         resp = client.post("/api/recolor/export", json={"path": str(origen), "mode": "invert"})
         self.assertEqual(resp.status_code, 200)
-        destino = Path(resp.headers["x-export-path"])
+        destino = (RAIZ / resp.headers["x-export-path"])
         self.assertEqual(destino, origen.with_stem("negativo_invertido"))
         self.assertTrue(destino.is_file())
 
@@ -1160,7 +1195,7 @@ class Recolor(unittest.TestCase):
             with self.subTest(sufijo=sufijo):
                 resp = client.post("/api/recolor/export", json={"path": str(origen), **cuerpo_extra})
                 self.assertEqual(resp.status_code, 200)
-                destino = Path(resp.headers["x-export-path"])
+                destino = (RAIZ / resp.headers["x-export-path"])
                 self.assertEqual(destino, origen.with_stem(f"raster_{sufijo}"))
                 self.assertTrue(destino.is_file())
 
@@ -1169,6 +1204,16 @@ class Recolor(unittest.TestCase):
             "path": str(WALLPAPER), "mode": "channels", "channels": {"r": 1, "k": 1},
         })
         self.assertEqual(resp.status_code, 400)
+
+    def test_preview_achica_y_export_no(self):
+        from api.routes_recolor import VISTA_PREVIA_LADO
+        origen = RAIZ / "grande.png"
+        Image.linear_gradient("L").resize((2400, 1200)).convert("RGB").save(origen)
+        vista = client.post("/api/recolor/preview", json={"path": str(origen)})
+        self.assertEqual(Image.open(io.BytesIO(vista.content)).size,
+                         (VISTA_PREVIA_LADO, VISTA_PREVIA_LADO // 2))
+        export = client.post("/api/recolor/export", json={"path": str(origen)})
+        self.assertEqual(Image.open(io.BytesIO(export.content)).size, (2400, 1200))
 
     def test_efectos_despues_de_recolorear(self):
         """El semitono va después del colormap: sin tinta ni papel propios,
@@ -1193,7 +1238,7 @@ class Recolor(unittest.TestCase):
             "path": str(origen), "finish": {"dither": 2, "shift": 0.01, "vignette": 0.2},
         })
         self.assertEqual(resp.status_code, 200)
-        destino = Path(resp.headers["x-export-path"])
+        destino = (RAIZ / resp.headers["x-export-path"])
         self.assertEqual(destino, origen.with_stem("trama_inferno_acabado_desfase_tramado"))
 
     def test_export_all_aplica_los_efectos_a_cada_variante(self):
@@ -1203,7 +1248,7 @@ class Recolor(unittest.TestCase):
             "path": str(origen), "finish": {"dither": 2},
         })
         self.assertEqual(resp.status_code, 200)
-        rutas = [Path(r) for r in resp.json()["paths"]]
+        rutas = [RAIZ / r for r in resp.json()["paths"]]
         self.assertIn(origen.with_stem("todas_trama_invertido_tramado"), rutas)
         with Image.open(origen.with_stem("todas_trama_inferno_tramado")) as im:
             self.assertEqual({c for _, c in im.convert("RGB").getcolors()},
@@ -1232,7 +1277,7 @@ class Recolor(unittest.TestCase):
         Image.linear_gradient("L").resize((32, 32)).convert("RGB").save(origen)
         resp = client.post("/api/recolor/export", json={"path": str(origen), "mode": "invert_value"})
         self.assertEqual(resp.status_code, 200)
-        destino = Path(resp.headers["x-export-path"])
+        destino = (RAIZ / resp.headers["x-export-path"])
         self.assertEqual(destino, origen.with_stem("foto_tonos_invertidos"))
         self.assertTrue(destino.is_file())
 
@@ -1241,7 +1286,7 @@ class Recolor(unittest.TestCase):
         Image.linear_gradient("L").resize((32, 32)).convert("RGB").save(origen)
         resp = client.post("/api/recolor/export", json={"path": str(origen), "mode": "none"})
         self.assertEqual(resp.status_code, 200)
-        destino = Path(resp.headers["x-export-path"])
+        destino = (RAIZ / resp.headers["x-export-path"])
         self.assertEqual(destino, origen.with_stem("sin_color_redimensionado"))
         self.assertTrue(destino.is_file())
 
@@ -1284,10 +1329,10 @@ class Recolor(unittest.TestCase):
         resp = client.post("/api/recolor/export-all", json={"path": str(origen)})
         self.assertEqual(resp.status_code, 200)
         datos = resp.json()
-        self.assertEqual(datos["folder"], str(origen.parent))
+        self.assertEqual(datos["folder"], rel(origen.parent))
         self.assertEqual(len(datos["paths"]), len(recolor.COLORMAPS) + 1)
         for ruta in datos["paths"]:
-            self.assertTrue(Path(ruta).is_file())
+            self.assertTrue((RAIZ / ruta).is_file())
         nombres = {Path(ruta).stem for ruta in datos["paths"]}
         self.assertIn("todas_inferno", nombres)
         self.assertIn("todas_invertido", nombres)
@@ -1300,7 +1345,7 @@ class Recolor(unittest.TestCase):
         })
         self.assertEqual(resp.status_code, 200)
         for ruta in resp.json()["paths"]:
-            with Image.open(ruta) as im:
+            with Image.open(RAIZ / ruta) as im:
                 self.assertEqual(im.size, (50, 60))
 
 

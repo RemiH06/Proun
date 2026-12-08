@@ -21,7 +21,7 @@ from proun import loading
 from proun.geometry import MAX_PIXELES
 
 from .cache import cache
-from .paths import raiz_del_usuario, resolve_sources_path, revisar_cuota, uso
+from .paths import raiz_del_usuario, relativa, resolve_sources_path, revisar_cuota, uso
 from .routes_render import _slug
 
 router = APIRouter()
@@ -119,7 +119,7 @@ async def subir(request: Request, nombre: str = Query(..., max_length=255),
     base = _slug(Path(nombre).stem) or "imagen"
     revisar_cuota(carpeta, len(limpios))
     destino = await run_in_threadpool(_guardar, carpeta, base, extension, limpios)
-    return {"path": str(destino), "name": destino.name, "bytes": len(limpios)}
+    return {"path": relativa(destino), "name": destino.name, "bytes": len(limpios)}
 
 
 @router.get("/cuota")
@@ -169,7 +169,7 @@ def borrar_imagen(path: str = Query(...)) -> dict:
     # Un álbum que queda vacío deja de existir.
     if ruta.parent != raiz_del_usuario() / "imagenes" and not any(ruta.parent.iterdir()):
         ruta.parent.rmdir()
-    return {"borrada": str(ruta)}
+    return {"borrada": relativa(ruta)}
 
 
 @router.delete("/wallpapers")
@@ -191,4 +191,4 @@ def borrar_wallpaper(path: str = Query(...)) -> dict:
             resto.unlink()
         carpeta.rmdir()
         carpeta = carpeta.parent
-    return {"borrada": str(ruta)}
+    return {"borrada": relativa(ruta)}

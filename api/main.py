@@ -51,14 +51,14 @@ def options() -> dict:
 async def _spec_error_handler(request: Request, exc: SpecError) -> JSONResponse:
     # SourceError es subclase de SpecError: un solo manejador cubre las dos,
     # y el mensaje ya viene en español desde el motor, no se reescribe.
-    return JSONResponse(status_code=400, content={"detail": str(exc)})
+    return JSONResponse(status_code=400, content={"detail": paths.sin_rutas_del_servidor(str(exc))})
 
 
 @app.exception_handler(paths.CuotaLlena)
 async def _cuota_llena(request: Request, exc: paths.CuotaLlena) -> JSONResponse:
     # Starlette busca el manejador por la jerarquía de la excepción: este,
     # más específico, gana sobre el de SpecError.
-    return JSONResponse(status_code=507, content={"detail": str(exc)})
+    return JSONResponse(status_code=507, content={"detail": paths.sin_rutas_del_servidor(str(exc))})
 
 
 # Un spec real del editor pesa unos KB: 1 MB sobra y corta cuerpos gigantes

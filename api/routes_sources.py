@@ -11,7 +11,9 @@ from fastapi.responses import Response
 
 from proun import loading
 
-from .paths import resolve_sources_path
+from proun.errors import SpecError
+
+from .paths import relativa, resolve_sources_path
 from .schemas import SourceListResponse
 
 router = APIRouter()
@@ -24,7 +26,11 @@ def used_sources() -> dict:
 
 def usadas_en(carpeta: Path) -> list[str]:
     """Imágenes (`src` de cada capa) que aparecen en los JSON que el GUI dejó
-    junto a sus wallpapers. Un JSON roto no tira el listado entero: se salta."""
+    junto a sus wallpapers, en la misma forma relativa que da `/sources`. Un
+    JSON roto no tira el listado entero: se salta. Un `src` relativo se lee
+    desde la carpeta del JSON, como lo hace la CLI; los absolutos son de
+    antes de que la API dejara de darlos. Lo que cae fuera de la carpeta del
+    usuario no cuenta."""
     if not carpeta.is_dir():
         return []
     usadas: set[str] = set()
@@ -37,7 +43,10 @@ def usadas_en(carpeta: Path) -> list[str]:
         for capa in capas if isinstance(capas, list) else []:
             src = capa.get("src") if isinstance(capa, dict) else None
             if isinstance(src, str):
-                usadas.add(str(Path(src).expanduser().resolve()))
+                try:
+                    usadas.add(relativa(resolve_sources_path(str(archivo.parent / src))))
+                except SpecError:
+                    continue
     return sorted(usadas)
 
 
@@ -46,12 +55,12 @@ def list_sources(path: str = Query(...)) -> dict:
     resuelta = resolve_sources_path(path)
     encontradas = loading.expand([resuelta])
     return {
-        # La ruta ya resuelta (absoluta), no la que mandó el cliente: así se
-        # ve exactamente qué carpeta se buscó de verdad, sin adivinar contra
-        # qué directorio de trabajo se resolvió una ruta relativa.
-        "path": resuelta,
+        # Relativas a la carpeta del usuario: el cliente las manda de vuelta
+        # tal cual (capas, miniaturas, borrar) y `resolve_sources_path` las
+        # ancla de nuevo.
+        "path": relativa(resuelta),
         "count": len(encontradas),
-        "images": [{"path": str(p), "name": p.name} for p in encontradas],
+        "images": [{"path": relativa(p), "name": p.name} for p in encontradas],
     }
 
 

@@ -24,16 +24,24 @@ from proun.ops import resize as resize_op
 from proun.ops import rotate
 from proun.ops.recolor import COLORMAPS
 
-from .paths import resolve_sources_path, revisar_cuota
+from .paths import relativa, resolve_sources_path, revisar_cuota
 from .routes_render import _slug, dimensiones
 from .schemas import RecolorAllRequest, RecolorGeometry, RecolorRequest
 
 router = APIRouter()
 
+# Lado mayor de la vista previa de esta pestaña. Más grande que la del
+# editor (480) porque aquí la imagen ocupa casi todo el panel, pero un 4K
+# ya no se repinta entero en cada ajuste. Lo que trabaja por píxel
+# (mediana, bordes, tramado, `smooth` del k-means) se ve más grueso en la
+# vista previa que en el export; lo que se mide en fracción del lado mayor
+# (semitono, desfase, tilt-shift) se ve igual.
+VISTA_PREVIA_LADO = 1024
+
 # Nombre de cada efecto en el sufijo del archivo; el resto del acabado
 # (viñeta, grano...) cuenta junto como "acabado".
 _EFECTOS = {"shift": "desfase", "tilt_shift": "tiltshift", "median": "mediana",
-            "edges": "bordes", "dither": "tramado", "halftone": "semitono"}
+            "edges": "bordes", "dither": "tramado", "halftone": "semitono", "ascii": "ascii"}
 
 
 def _flip_mode(flip_h: bool, flip_v: bool) -> str:
@@ -73,9 +81,11 @@ def _sufijo_acabado(body: RecolorGeometry) -> str:
     return "_" + "_".join(nombres)
 
 
-def _repintar(body: RecolorRequest) -> Image.Image:
+def _repintar(body: RecolorRequest, lado_mayor: int | None = None) -> Image.Image:
     ruta = resolve_sources_path(body.path)
     imagen = _preparar(body, ruta)
+    if lado_mayor:
+        imagen.thumbnail((lado_mayor, lado_mayor), Image.Resampling.LANCZOS)
     return _acabar(body, recolorear.recolorear(
         imagen, mode=body.mode, name=body.name, stops=body.stops,
         colors=body.colors, smooth=body.smooth, channels=body.channels))
@@ -83,9 +93,11 @@ def _repintar(body: RecolorRequest) -> Image.Image:
 
 @router.post("/recolor/preview")
 def preview(body: RecolorRequest) -> Response:
-    imagen = _repintar(body)
+    imagen = _repintar(body, VISTA_PREVIA_LADO)
     buffer = io.BytesIO()
-    imagen.convert("RGB").save(buffer, format="PNG")
+    # Compresión mínima: es una imagen que se tira en el siguiente ajuste, y
+    # el nivel por defecto se llevaba casi un segundo en 1080p.
+    imagen.convert("RGB").save(buffer, format="PNG", compress_level=1)
     return Response(content=buffer.getvalue(), media_type="image/png")
 
 
@@ -103,7 +115,7 @@ def export(body: RecolorRequest) -> Response:
     return Response(
         content=destino.read_bytes(),
         media_type="image/png",
-        headers={"X-Export-Path": str(destino)},
+        headers={"X-Export-Path": relativa(destino)},
     )
 
 
@@ -125,6 +137,6 @@ def export_all(body: RecolorAllRequest) -> dict:
         salida = _acabar(body, recolorear.recolorear(imagen, **ajustes))
         destino = origen.with_stem(f"{origen.stem}_{sufijo}{extra}")
         salida.convert("RGB").save(destino)
-        guardadas.append(str(destino))
+        guardadas.append(relativa(destino))
 
-    return {"folder": str(origen.parent), "paths": guardadas}
+    return {"folder": relativa(origen.parent), "paths": guardadas}

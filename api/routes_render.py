@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from proun import spec as spec_module
 from proun.errors import SpecError
 
 from .cache import cache, geometry_hash
-from .paths import resolve_sources_path, revisar_cuota
+from .paths import raiz_del_usuario, relativa, resolve_sources_path, revisar_cuota
 from .schemas import ExportRequest, PreviewRequest
 
 router = APIRouter()
@@ -166,7 +167,29 @@ def spec_as_json(body: ExportRequest) -> dict:
     o para reimportar."""
     data = _spec_dict(body, body.resolution, body.format, body.output)
     spec_module.build(data)
-    return data
+    return _rutas_desde(data, raiz_del_usuario())
+
+
+def _rutas_desde(data: dict, base: Path) -> dict:
+    """Copia de la spec con `src` y `font` relativas a `base`, para lo que
+    sale de la API: el JSON que se descarga (relativo a la carpeta del
+    usuario, que es como la API las vuelve a leer al importarlo) y el que se
+    guarda junto al wallpaper (relativo a su propia carpeta, que es como las
+    lee la CLI con `--spec`). Adentro van absolutas porque `spec.build` las
+    resolvería contra el directorio de trabajo."""
+    def rel(ruta: str) -> str:
+        return Path(os.path.relpath(ruta, base)).as_posix()
+
+    capas = []
+    for capa in data["sources"]:
+        capa = dict(capa)
+        if "src" in capa:
+            capa["src"] = rel(capa["src"])
+        texto = capa.get("text")
+        if isinstance(texto, dict) and "font" in texto:
+            capa["text"] = {**texto, "font": rel(texto["font"])}
+        capas.append(capa)
+    return {**data, "sources": capas}
 
 
 def _slug(nombre: str) -> str:
@@ -198,12 +221,12 @@ def export(body: ExportRequest) -> Response:
     revisar_cuota(carpeta)
     path = carpeta / f"{base}.{built.fmt}"
     compose.save(image, path, built.fmt, built.quality, built.optimize)
-    spec_data = _spec_dict(body, body.resolution, body.format, body.output)
+    spec_data = _rutas_desde(_spec_dict(body, body.resolution, body.format, body.output), carpeta)
     (carpeta / f"{base}.json").write_text(
         json.dumps(spec_data, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     return Response(
         content=path.read_bytes(),
         media_type=_MEDIA_TYPES[built.fmt],
-        headers={"X-Export-Path": str(path)},
+        headers={"X-Export-Path": relativa(path)},
     )

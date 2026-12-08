@@ -7,7 +7,9 @@ cliente (carpeta a listar, `src` de una capa, fuente de un texto, carpeta
 de salida, wallpaper a recolorear, miniatura) tiene que caer ahí adentro:
 una ruta de otro usuario, o de cualquier otro lado del disco, es un 400.
 Una ruta relativa (`"wallpapers"`) se ancla a esa carpeta, no al
-directorio de trabajo del proceso.
+directorio de trabajo del proceso. Al revés, toda ruta que sale hacia el
+cliente va relativa a esa carpeta (`relativa`): el navegador no ve dónde
+vive la app en el servidor (`/app/usuarios/<id>/...`) ni el id del usuario.
 
 Quién es el usuario lo decide el middleware de `api/main.py` antes de
 llegar a la ruta (`USUARIO`, ver `id_de_correo`): con Access, sale del
@@ -66,6 +68,25 @@ def resolve_sources_path(path: str) -> str:
     if not ruta.resolve().is_relative_to(raiz):
         raise SpecError(f"la ruta está fuera de las carpetas permitidas: {path}")
     return str(ruta)
+
+
+def relativa(ruta) -> str:
+    """La ruta como la ve el usuario: relativa a su carpeta y con `/`, la
+    misma forma que `resolve_sources_path` vuelve a anclar."""
+    return Path(ruta).resolve().relative_to(raiz_del_usuario()).as_posix()
+
+
+def sin_rutas_del_servidor(texto: str) -> str:
+    """Quita de un mensaje de error el prefijo absoluto de la carpeta del
+    usuario (queda la ruta relativa, como la conoce el cliente) y, por si
+    acaso, el de la carpeta de usuarios. Los mensajes del motor citan la
+    ruta ya resuelta, por ejemplo "no existe la imagen: /app/usuarios/..."."""
+    base = carpeta_de_usuarios()
+    usuario = USUARIO.get()
+    prefijos = ([str(base / usuario) + os.sep] if usuario else []) + [str(base) + os.sep, str(base)]
+    for prefijo in prefijos:
+        texto = texto.replace(prefijo, "")
+    return texto
 
 
 class CuotaLlena(SpecError):
