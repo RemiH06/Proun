@@ -19,7 +19,7 @@ from proun import layout
 from proun.errors import SpecError
 from proun.ops import blend, iso, recolor, shapes
 
-from . import access, routes_recolor, routes_render, routes_sources
+from . import access, paths, routes_recolor, routes_render, routes_sources
 from .paths import PROJECT_ROOT
 
 # Sin Swagger/ReDoc/OpenAPI: `/docs` es la landing en el sitio publicado, y
@@ -75,7 +75,11 @@ VERIFICADOR = access.desde_entorno()
 # que nada y un 403 también lleva las cabeceras de seguridad.
 @app.middleware("http")
 async def _token_de_access(request: Request, call_next):
-    if VERIFICADOR is None or access.es_publica(request.url.path):
+    if access.es_publica(request.url.path):
+        return await call_next(request)
+    if VERIFICADOR is None:
+        # Modo local: una sola carpeta, `usuarios/local/` (ver api/paths.py).
+        paths.USUARIO.set(paths.USUARIO_LOCAL)
         return await call_next(request)
     token = request.headers.get(access.ENCABEZADO)
     if not token:
@@ -83,11 +87,18 @@ async def _token_de_access(request: Request, call_next):
     try:
         # En un hilo: pedir las llaves a Cloudflare es una llamada de red
         # bloqueante y no debe frenar las demás peticiones.
-        await run_in_threadpool(VERIFICADOR, token)
+        claims = await run_in_threadpool(VERIFICADOR, token)
     except jwt.PyJWKClientConnectionError:
         return JSONResponse(status_code=503, content={"detail": "no se pudieron consultar las llaves de Access"})
     except (jwt.InvalidTokenError, jwt.PyJWKClientError):
         return JSONResponse(status_code=403, content={"detail": "token de Cloudflare Access inválido"})
+    correo = claims.get("email")
+    if not isinstance(correo, str) or "@" not in correo:
+        # Un service token de Access no trae correo: no hay de quién es la carpeta.
+        return JSONResponse(status_code=403, content={"detail": "el token de Access no trae correo"})
+    # Se fija antes de `call_next`: la tarea que corre la ruta copia este
+    # contexto al crearse, así que ve al usuario (y solo a este usuario).
+    paths.USUARIO.set(paths.id_de_correo(correo))
     return await call_next(request)
 
 

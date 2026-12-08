@@ -1,67 +1,85 @@
-"""Resolución de las rutas que manda el frontend.
+"""Resolución de las rutas que manda el frontend, dentro de la carpeta del
+usuario que hizo la petición.
 
-Una ruta relativa (`"fuentes"`) se resuelve distinto según desde dónde se
-haya lanzado el proceso de `uvicorn`, así que "funciona si lo corres desde
-la raíz del repo, falla si lo corres desde cualquier otro lado" es un bug
-esperando pasar. Ancla toda ruta relativa a la raíz del proyecto (dos
-niveles arriba de este archivo: `api/paths.py` -> `api/` -> raíz), sin
-importar el directorio de trabajo real del proceso.
+Cada usuario tiene su carpeta, `usuarios/<id>/`, con sus imágenes
+(`imagenes/`) y sus wallpapers (`wallpapers/`). Toda ruta que llega del
+cliente (carpeta a listar, `src` de una capa, fuente de un texto, carpeta
+de salida, wallpaper a recolorear, miniatura) tiene que caer ahí adentro:
+una ruta de otro usuario, o de cualquier otro lado del disco, es un 400.
+Una ruta relativa (`"wallpapers"`) se ancla a esa carpeta, no al
+directorio de trabajo del proceso.
 
-Además, toda ruta que llega del cliente (carpeta a listar, `src` de una
-capa, fuente de un texto, carpeta de salida, wallpaper a recolorear) tiene
-que caer dentro de una de las carpetas permitidas. Sin esto, la API lee
-cualquier imagen del disco y escribe PNG junto a cualquier ruta: aceptable
-en una herramienta local, no detrás de una URL pública. Las carpetas
-permitidas son `fuentes/` y `wallpapers/` del proyecto, o las que diga
-`PROUN_RAICES` (separadas por `os.pathsep`: `;` en Windows, `:` en Linux).
+Quién es el usuario lo decide el middleware de `api/main.py` antes de
+llegar a la ruta (`USUARIO`, ver `id_de_correo`): con Access, sale del
+correo del token; sin Access (modo local), es `local`. El `ContextVar`
+viaja solo al hilo donde corre cada ruta síncrona, así que nada más abajo
+tiene que recibir al usuario como parámetro. Sin usuario no hay raíz: se
+levanta error en vez de caer a una carpeta compartida.
+
+La carpeta base es `usuarios/` en la raíz del proyecto, o la que diga
+`PROUN_USUARIOS`.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
+from contextvars import ContextVar
 from pathlib import Path
 
 from proun.errors import SpecError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-RAICES_POR_DEFECTO = ("fuentes", "wallpapers")
+USUARIO_LOCAL = "local"
+USUARIO: ContextVar[str | None] = ContextVar("proun_usuario", default=None)
 
 
-def raices() -> tuple[Path, ...]:
-    """Se lee en cada llamada (no al importar) para que un cambio de
-    `PROUN_RAICES` se note sin reiniciar, y para que las pruebas lo ajusten."""
-    declaradas = os.environ.get("PROUN_RAICES", "")
-    nombres = [p for p in declaradas.split(os.pathsep) if p] or RAICES_POR_DEFECTO
-    return tuple(_anclar(nombre).resolve() for nombre in nombres)
+def id_de_correo(correo: str) -> str:
+    """16 hex del SHA-256 del correo normalizado: el correo no queda en
+    rutas ni en los JSON exportados, y el nombre de carpeta siempre es
+    seguro. 64 bits sobran para una lista de Access de pocas cuentas."""
+    return hashlib.sha256(correo.strip().lower().encode()).hexdigest()[:16]
 
 
-def _anclar(path: str) -> Path:
-    ruta = Path(path).expanduser()
-    return ruta if ruta.is_absolute() else PROJECT_ROOT / ruta
+def carpeta_de_usuarios() -> Path:
+    """Se lee en cada llamada (no al importar) para que las pruebas la ajusten."""
+    base = Path(os.environ.get("PROUN_USUARIOS") or PROJECT_ROOT / "usuarios").expanduser()
+    return (base if base.is_absolute() else PROJECT_ROOT / base).resolve()
+
+
+def raiz_del_usuario() -> Path:
+    usuario = USUARIO.get()
+    if not usuario:
+        raise RuntimeError("petición sin usuario: no hay carpeta a la cual resolver rutas")
+    raiz = carpeta_de_usuarios() / usuario
+    for sub in ("imagenes", "wallpapers"):
+        (raiz / sub).mkdir(parents=True, exist_ok=True)
+    return raiz
 
 
 def resolve_sources_path(path: str) -> str:
-    ruta = _anclar(path)
+    raiz = raiz_del_usuario()
+    ruta = Path(path).expanduser()
+    ruta = ruta if ruta.is_absolute() else raiz / ruta
     # `resolve()` deshace `..` y enlaces simbólicos antes de comparar: si no,
-    # "fuentes/../api/main.py" o un enlace dentro de fuentes/ se saldrían.
-    real = ruta.resolve()
-    if not any(real.is_relative_to(raiz) for raiz in raices()):
+    # "imagenes/../../otro/foto.png" o un enlace adentro se saldrían.
+    if not ruta.resolve().is_relative_to(raiz):
         raise SpecError(f"la ruta está fuera de las carpetas permitidas: {path}")
     return str(ruta)
 
 
 def revisar_cuota(destino) -> None:
-    """Rechaza escribir si la carpeta permitida que contiene a `destino` ya
-    ocupa más de `PROUN_CUOTA_MB`. Sin la variable no hay cuota (uso local).
-    No se usa el espacio libre del disco: dentro del WSL de Pixilate, `df`
-    reporta el disco virtual entero, no lo que de verdad queda en C:."""
+    """Rechaza escribir si la carpeta del usuario que contiene a `destino`
+    ya ocupa más de `PROUN_CUOTA_MB`. Sin la variable no hay cuota (uso
+    local). No se usa el espacio libre del disco: dentro del WSL de
+    Pixilate, `df` reporta el disco virtual entero, no lo que de verdad
+    queda en C:."""
     cuota = os.environ.get("PROUN_CUOTA_MB")
     if not cuota:
         return
-    real = Path(destino).resolve()
-    raiz = next((r for r in raices() if real.is_relative_to(r)), None)
-    if raiz is None:
+    raiz = raiz_del_usuario()
+    if not Path(destino).resolve().is_relative_to(raiz):
         raise SpecError(f"la ruta está fuera de las carpetas permitidas: {destino}")
     usado = sum(f.stat().st_size for f in raiz.rglob("*") if f.is_file())
     if usado > int(cuota) * 1024 * 1024:
-        raise SpecError(f"la carpeta de salida ya ocupa más de {cuota} MB: borra wallpapers viejos")
+        raise SpecError(f"tu carpeta ya ocupa más de {cuota} MB: borra wallpapers viejos")

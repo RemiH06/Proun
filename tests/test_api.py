@@ -1,5 +1,6 @@
 """Pruebas de la API FastAPI (api/) que envuelve proun.spec/proun.compose."""
 
+import contextvars
 import io
 import json
 import os
@@ -19,6 +20,7 @@ from api import access
 from api import main as api_main
 from api.cache import cache
 from api.main import FRONTEND, app
+from api import paths
 from api.paths import PROJECT_ROOT, resolve_sources_path
 from api.routes_render import _build_spec, _sin_explosion_de_mosaico
 from api.routes_sources import usadas_en
@@ -27,7 +29,10 @@ from proun import compose, layout, loading
 from proun import spec as spec_module
 from proun.ops import blend, iso, recolor, shapes
 
-RAIZ = Path(tempfile.mkdtemp(prefix="proun-api-"))
+# Carpeta de usuarios temporal; RAIZ es la del usuario `local`, el que usa
+# toda petición sin Access (y las llamadas directas de este módulo).
+USUARIOS = Path(tempfile.mkdtemp(prefix="proun-api-")).resolve()
+RAIZ = USUARIOS / paths.USUARIO_LOCAL
 FUENTES = RAIZ / "fuentes"
 ARCHIVOS = [FUENTES / f"foto{i}.png" for i in range(4)]
 
@@ -38,14 +43,14 @@ GRANDE = FUENTES / "grande.png"
 WALLPAPER = FUENTES / "wallpaper.png"
 
 
-_RAICES_ANTES = os.environ.get("PROUN_RAICES")
+_USUARIOS_ANTES = os.environ.get("PROUN_USUARIOS")
 
 
 def setUpModule():
-    # Las pruebas trabajan en una carpeta temporal, fuera de las raíces por
-    # defecto (fuentes/ y wallpapers/ del repo): se agrega a las permitidas.
-    os.environ["PROUN_RAICES"] = os.pathsep.join(
-        [str(RAIZ), str(PROJECT_ROOT / "fuentes"), str(PROJECT_ROOT / "wallpapers")])
+    os.environ["PROUN_USUARIOS"] = str(USUARIOS)
+    # Para las llamadas directas a resolve_sources_path (sin HTTP): en una
+    # petición, lo fija el middleware de api/main.py.
+    paths.USUARIO.set(paths.USUARIO_LOCAL)
     FUENTES.mkdir(parents=True)
     for i, archivo in enumerate(ARCHIVOS):
         Image.new("RGB", (200, 150), (20 * i, 60, 120)).save(archivo)
@@ -58,11 +63,11 @@ def setUpModule():
 
 
 def tearDownModule():
-    if _RAICES_ANTES is None:
-        os.environ.pop("PROUN_RAICES", None)
+    if _USUARIOS_ANTES is None:
+        os.environ.pop("PROUN_USUARIOS", None)
     else:
-        os.environ["PROUN_RAICES"] = _RAICES_ANTES
-    shutil.rmtree(RAIZ, ignore_errors=True)
+        os.environ["PROUN_USUARIOS"] = _USUARIOS_ANTES
+    shutil.rmtree(USUARIOS, ignore_errors=True)
 
 
 def capas(*overrides):
@@ -126,17 +131,22 @@ class ImagenesUsadas(unittest.TestCase):
 
 
 class RutasDeFuentes(unittest.TestCase):
-    def test_relativa_se_ancla_a_la_raiz_del_proyecto(self):
-        # No depende de cuál sea el cwd real del proceso: por eso el test
-        # compara contra PROJECT_ROOT en vez de contra os.getcwd().
-        self.assertEqual(resolve_sources_path("fuentes"), str(PROJECT_ROOT / "fuentes"))
+    def test_relativa_se_ancla_a_la_carpeta_del_usuario(self):
+        # No depende de cuál sea el cwd real del proceso.
+        self.assertEqual(resolve_sources_path("fuentes"), str(RAIZ / "fuentes"))
 
     def test_absoluta_no_se_toca(self):
         self.assertEqual(resolve_sources_path(str(FUENTES)), str(FUENTES))
 
     def test_el_endpoint_devuelve_la_ruta_ya_resuelta(self):
         resp = client.get("/api/sources", params={"path": "fuentes"})
-        self.assertEqual(resp.json()["path"], str(PROJECT_ROOT / "fuentes"))
+        self.assertEqual(resp.json()["path"], str(RAIZ / "fuentes"))
+
+    def test_la_carpeta_del_usuario_nace_con_imagenes_y_wallpapers(self):
+        resp = client.get("/api/sources", params={"path": "imagenes"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["count"], 0)
+        self.assertTrue((RAIZ / "wallpapers").is_dir())
 
 
 class CarpetasPermitidas(unittest.TestCase):
@@ -185,13 +195,23 @@ class CarpetasPermitidas(unittest.TestCase):
         escape = str(FUENTES / ".." / ".." / self.afuera.name / "secreta.png")
         self.assert_rechazada(client.get("/api/sources/thumbnail", params={"path": escape}))
 
-    def test_sin_variable_solo_fuentes_y_wallpapers(self):
-        with patch.dict(os.environ, {"PROUN_RAICES": ""}):
-            self.assertEqual(resolve_sources_path("wallpapers"), str(PROJECT_ROOT / "wallpapers"))
+    def test_las_carpetas_del_repo_ya_no_estan_permitidas(self):
+        for ruta in (PROJECT_ROOT / "fuentes", PROJECT_ROOT / "wallpapers", PROJECT_ROOT / "api"):
             with self.assertRaises(spec_module.SpecError):
-                resolve_sources_path(str(FUENTES))
-            with self.assertRaises(spec_module.SpecError):
-                resolve_sources_path("api")
+                resolve_sources_path(str(ruta))
+
+    def test_la_carpeta_de_otro_usuario_esta_afuera(self):
+        otro = USUARIOS / "0123456789abcdef" / "imagenes"
+        with self.assertRaises(spec_module.SpecError):
+            resolve_sources_path(str(otro))
+        with self.assertRaises(spec_module.SpecError):
+            resolve_sources_path("../0123456789abcdef/imagenes")
+
+    def test_sin_usuario_no_hay_raiz(self):
+        # Nunca cae a una carpeta compartida si algo olvida fijar el usuario.
+        contexto = contextvars.Context()
+        with self.assertRaises(RuntimeError):
+            contexto.run(resolve_sources_path, "imagenes")
 
 
 class TopesDeLaApi(unittest.TestCase):
@@ -352,6 +372,57 @@ class TokenDeAccess(unittest.TestCase):
 
         self.verificador.claves.fetch_data = sin_red
         self.assertEqual(self.pedir(token=self.token()).status_code, 503)
+
+    def test_token_sin_correo_da_403(self):
+        token = self.token(email=None)
+        self.assertEqual(self.pedir(token=token).status_code, 403)
+        self.assertIn("correo", self.pedir(token=token).json()["detail"])
+
+    def test_el_id_no_depende_de_mayusculas_ni_espacios(self):
+        self.assertEqual(paths.id_de_correo(" Alguien@Ejemplo.com "), paths.id_de_correo("alguien@ejemplo.com"))
+        self.assertNotEqual(paths.id_de_correo("a@ejemplo.com"), paths.id_de_correo("b@ejemplo.com"))
+        self.assertRegex(paths.id_de_correo("a@ejemplo.com"), r"^[0-9a-f]{16}$")
+
+    def test_cada_quien_ve_solo_lo_suyo(self):
+        """Lo de A existe y A lo puede usar; B recibe 400 en cada ruta que
+        lee o escribe algo, aunque mande la ruta absoluta exacta."""
+        a = {access.ENCABEZADO: self.token(email="a@ejemplo.com")}
+        b = {access.ENCABEZADO: self.token(email="b@ejemplo.com")}
+        carpeta_a = USUARIOS / paths.id_de_correo("a@ejemplo.com")
+        foto = carpeta_a / "imagenes" / "propia.png"
+        foto.parent.mkdir(parents=True, exist_ok=True)
+        (carpeta_a / "wallpapers").mkdir()
+        Image.new("RGB", (64, 64), (10, 200, 10)).save(foto)
+        (carpeta_a / "wallpapers" / "w.json").write_text(json.dumps({"sources": [{"src": str(foto)}]}))
+        self.addCleanup(shutil.rmtree, carpeta_a, True)
+
+        # A: el usuario llega hasta la ruta (el ContextVar cruza al hilo).
+        listado = client.get("/api/sources", params={"path": "imagenes"}, headers=a)
+        self.assertEqual(listado.json()["path"], str(foto.parent))
+        self.assertEqual([i["path"] for i in listado.json()["images"]], [str(foto)])
+        self.assertEqual(client.get("/api/sources/thumbnail", params={"path": str(foto)},
+                                    headers=a).status_code, 200)
+        self.assertEqual(client.get("/api/sources/used", headers=a).json()["paths"], [str(foto.resolve())])
+
+        rechazos = {
+            "listar": client.get("/api/sources", params={"path": str(foto.parent)}, headers=b),
+            "miniatura": client.get("/api/sources/thumbnail", params={"path": str(foto)}, headers=b),
+            "preview": client.post("/api/preview", json=cuerpo(layers=[{"src": str(foto)}]), headers=b),
+            "export": client.post("/api/export", json=cuerpo(
+                layers=[{"shape": "rect"}], resolution="320x200", output=str(carpeta_a / "wallpapers")),
+                headers=b),
+            "spec": client.post("/api/spec", json=cuerpo(layers=[{"src": str(foto)}]), headers=b),
+            "recolor preview": client.post("/api/recolor/preview", json={"path": str(foto)}, headers=b),
+            "recolor export": client.post("/api/recolor/export", json={"path": str(foto)}, headers=b),
+            "recolor todas": client.post("/api/recolor/export-all", json={"path": str(foto)}, headers=b),
+            "con dos puntos": client.get("/api/sources/thumbnail", params={
+                "path": f"../{carpeta_a.name}/imagenes/propia.png"}, headers=b),
+        }
+        for caso, resp in rechazos.items():
+            self.assertEqual(resp.status_code, 400, caso)
+            self.assertIn("fuera de las carpetas permitidas", resp.json()["detail"], caso)
+        self.assertEqual(client.get("/api/sources/used", headers=b).json()["paths"], [])
+        self.assertEqual(sorted(p.name for p in carpeta_a.rglob("*") if p.is_file()), ["propia.png", "w.json"])
 
     def test_configuracion_desde_el_entorno(self):
         with patch.dict(os.environ, {"PROUN_ACCESS_EQUIPO": "", "PROUN_ACCESS_AUD": ""}):

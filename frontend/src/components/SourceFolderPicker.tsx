@@ -52,16 +52,16 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && buscar()}
-          placeholder="ruta a una carpeta de imágenes, ej. fuentes"
+          placeholder="carpeta de imágenes, ej. imagenes"
         />
         <button onClick={buscar} disabled={loading}>
           {loading ? 'buscando...' : 'buscar'}
         </button>
       </div>
       <p className="muted">
-        Escribe una carpeta dentro de <code>fuentes</code> o <code>wallpapers</code> (por ejemplo{' '}
-        <code>fuentes/museos</code>) y presiona "buscar". Haz clic en una miniatura para agregarla
-        o quitarla del collage.
+        Busca en tus carpetas: <code>imagenes</code> o <code>wallpapers</code> (por ejemplo{' '}
+        <code>imagenes/museos</code>). Haz clic en una miniatura para agregarla o quitarla del
+        collage.
       </p>
       {error && <p className="error">{error}</p>}
       {resolvedPath !== null && (

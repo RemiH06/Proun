@@ -64,7 +64,7 @@ export default function App() {
     updateFinish,
     loadState,
   } = useSpecState()
-  const [folderPath, setFolderPath] = useState('')
+  const [folderPath, setFolderPath] = useState('imagenes')
   const [options, setOptions] = useState<Options | null>(null)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)

@@ -35,7 +35,10 @@ def geometry_hash(spec) -> str:
         for clave in _SIN_HASH_POR_CAPA:
             capa.pop(clave, None)
     crudo = json.dumps(datos, sort_keys=True, default=str)
-    return hashlib.sha256(crudo.encode("utf-8")).hexdigest()[:8]
+    # Completo, no recortado: con varios usuarios, una colisión serviría los
+    # recortes (con las fotos) de otra persona. Las rutas `src` ya distinguen
+    # a cada usuario, así que basta con que el hash no choque.
+    return hashlib.sha256(crudo.encode("utf-8")).hexdigest()
 
 
 class ShapedCache:

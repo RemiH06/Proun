@@ -20,5 +20,8 @@ steps.md
 # imágenes propias de prueba (cada quien las sube desde la página)
 fuentes2/
 
+# carpeta de cada usuario del GUI: sus imágenes y wallpapers (api/paths.py)
+usuarios/
+
 # salidas locales de scripts/
 calendario/
