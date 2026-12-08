@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   defaultFinish,
   fetchOptions,
@@ -13,6 +13,7 @@ import {
   type RecolorMode,
 } from '../api/client'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { useVistaPrevia } from '../hooks/useVistaPrevia'
 import { FinishControls } from './FinishControls'
 import { PreviewPane } from './PreviewPane'
 import { WallpaperPicker } from './WallpaperPicker'
@@ -48,6 +49,37 @@ const GRUPOS: Array<{ label: string; group: 'escritorio' | 'celular' }> = [
   { label: 'celular', group: 'celular' },
 ]
 
+type Parametros = {
+  selected: string | null
+  mode: RecolorMode
+  name: string
+  kmeans: KMeansParams
+  channels: ChannelGains
+  angle: 0 | 90 | 180 | 270
+  flipH: boolean
+  flipV: boolean
+  resolution: string
+  finish: FinishConfig
+}
+
+// Fuera del componente para que sea estable (useVistaPrevia la pone en las
+// dependencias de su efecto).
+async function pedirVistaPrevia(p: Parametros) {
+  const blob = await recolorPreview({
+    path: p.selected ?? '',
+    mode: p.mode,
+    name: p.name,
+    kmeans: p.kmeans,
+    channels: p.channels,
+    angle: p.angle,
+    flipH: p.flipH,
+    flipV: p.flipV,
+    resolution: p.resolution || null,
+    finish: p.finish,
+  })
+  return { blob, extra: null }
+}
+
 // Pestaña separada del editor de capas: no compone nada nuevo, toma un
 // wallpaper YA exportado (elegido con WallpaperPicker), opcionalmente lo
 // rota/voltea/encaja en otra resolución, y lo repinta con un colormap
@@ -65,13 +97,9 @@ export function RecolorView() {
   const [flipV, setFlipV] = useState(false)
   const [resolution, setResolution] = useState('')
   const [finish, setFinish] = useState<FinishConfig>(defaultFinish)
-  const [imageUrl, setImageUrl] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [busyAll, setBusyAll] = useState(false)
-  const lastUrl = useRef<string | null>(null)
 
   useEffect(() => {
     fetchOptions()
@@ -83,53 +111,15 @@ export function RecolorView() {
   }, [])
 
   // Memo: un objeto nuevo en cada render reiniciaba el debounce con cada
-  // respuesta (setLoading vuelve a renderizar), y la vista previa se pedía
-  // sin parar aunque nada cambiara.
+  // respuesta (cada respuesta vuelve a renderizar), y la vista previa se
+  // pedía sin parar aunque nada cambiara.
   const params = useMemo(
     () => ({ selected, mode, name, kmeans, channels, angle, flipH, flipV, resolution, finish }),
     [selected, mode, name, kmeans, channels, angle, flipH, flipV, resolution, finish],
   )
   const debounced = useDebouncedValue(params, 300)
 
-  useEffect(() => {
-    if (!debounced.selected) {
-      setImageUrl(null)
-      return
-    }
-    let vigente = true
-    setLoading(true)
-    setError(null)
-    recolorPreview({
-      path: debounced.selected,
-      mode: debounced.mode,
-      name: debounced.name,
-      kmeans: debounced.kmeans,
-      channels: debounced.channels,
-      angle: debounced.angle,
-      flipH: debounced.flipH,
-      flipV: debounced.flipV,
-      resolution: debounced.resolution || null,
-      finish: debounced.finish,
-    })
-      .then((blob) => {
-        if (!vigente) return
-        const url = URL.createObjectURL(blob)
-        if (lastUrl.current) URL.revokeObjectURL(lastUrl.current)
-        lastUrl.current = url
-        setImageUrl(url)
-      })
-      .catch((e) => {
-        if (vigente) {
-          setError(e instanceof Error ? e.message : 'no se pudo generar la vista previa')
-        }
-      })
-      .finally(() => {
-        if (vigente) setLoading(false)
-      })
-    return () => {
-      vigente = false
-    }
-  }, [debounced])
+  const vistaPrevia = useVistaPrevia(debounced.selected ? debounced : null, pedirVistaPrevia)
 
   async function exportar() {
     if (!selected) return
@@ -418,9 +408,9 @@ export function RecolorView() {
 
       <div className="column">
         <PreviewPane
-          imageUrl={imageUrl}
-          loading={loading}
-          error={error}
+          imageUrl={vistaPrevia.url}
+          loading={vistaPrevia.loading}
+          error={vistaPrevia.error}
           emptyMessage="elige un wallpaper ya exportado para empezar"
         />
       </div>

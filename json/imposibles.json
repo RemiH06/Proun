@@ -1,0 +1,152 @@
+{
+  "_nota": "Obra de docs/index.html. Las tres imposibles de iso (cubo imposible al centro, escalera y triángulo de Penrose) a tres colores por cara sobre fotos de museo en tinta.",
+  "output": "wallpapers/imposibles",
+  "resolutions": [
+    "1920x1080"
+  ],
+  "colors": [
+    "#d94f3d"
+  ],
+  "seeds": [
+    318205774
+  ],
+  "background": {
+    "solid": "#f2efe8",
+    "stain": {
+      "amount": 0.3,
+      "scale": 0.5,
+      "color": "#e3ddd0"
+    }
+  },
+  "layers": {
+    "min": 7,
+    "max": 7
+  },
+  "layout": {
+    "mode": "scatter",
+    "bleed": 0.08,
+    "size": [
+      0.25,
+      0.6
+    ]
+  },
+  "finish": {
+    "grain": 0.035
+  },
+  "defaults": {
+    "rotate": "random",
+    "tones": {
+      "normalize": true,
+      "cutoff": 2,
+      "dominant": "light",
+      "gamma": 0.8
+    },
+    "transparent": {
+      "color": "light",
+      "tolerance": 0.02,
+      "softness": 0.4
+    },
+    "recolor": {
+      "mode": "duotone",
+      "shadow": "#141210",
+      "highlight": "#8a8078"
+    },
+    "blend": "multiply"
+  },
+  "sources": [
+    {
+      "shape": {
+        "kind": "iso",
+        "figure": "cubo_imposible",
+        "size": 6
+      },
+      "recolor": {
+        "mode": "colormap",
+        "stops": [
+          "#141210",
+          "#d94f3d",
+          "#e2dccf"
+        ]
+      },
+      "tones": null,
+      "rotate": null,
+      "z": 10,
+      "resize": {
+        "size": [
+          0.4,
+          0.4
+        ]
+      },
+      "position": [
+        0.5,
+        0.5
+      ],
+      "anchor": "center",
+      "blend": "normal"
+    },
+    {
+      "shape": {
+        "kind": "iso",
+        "figure": "escalera_penrose",
+        "size": 4
+      },
+      "recolor": {
+        "mode": "colormap",
+        "stops": [
+          "#141210",
+          "#d94f3d",
+          "#e2dccf"
+        ]
+      },
+      "tones": null,
+      "rotate": null,
+      "resize": {
+        "size": [
+          0.3,
+          0.3
+        ]
+      },
+      "position": [
+        0.19,
+        0.74
+      ],
+      "anchor": "center",
+      "blend": "normal",
+      "z": 9
+    },
+    {
+      "shape": {
+        "kind": "iso",
+        "figure": "penrose",
+        "size": 5
+      },
+      "recolor": {
+        "mode": "colormap",
+        "stops": [
+          "#141210",
+          "#d94f3d",
+          "#e2dccf"
+        ]
+      },
+      "tones": null,
+      "rotate": null,
+      "resize": {
+        "size": [
+          0.2,
+          0.2
+        ]
+      },
+      "position": [
+        0.83,
+        0.24
+      ],
+      "anchor": "center",
+      "blend": "normal",
+      "z": 9
+    },
+    "../fuentes/Museos/golden.JPG",
+    "../fuentes/Museos/hexthree.JPG",
+    "../fuentes/Museos/dome.JPG",
+    "../fuentes/Museos/small.JPG"
+  ]
+}

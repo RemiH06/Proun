@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   borrarArchivo,
   fetchCuota,
@@ -56,30 +56,38 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
   const [encima, setEncima] = useState(false)
   const selector = useRef<HTMLInputElement>(null)
 
-  async function buscar(ruta = carpeta) {
-    setError(null)
-    try {
-      const resultado = await listSources(ruta)
-      onChange(ruta)
-      setCarpeta(ruta)
-      // Un álbum recién creado vive aquí solo mientras se está adentro: al
-      // salir sin subirle nada desaparece, como en el disco.
-      setNuevos((antes) => antes.filter((n) => `${TODAS}/${n}` === ruta))
-      setImages(resultado.images)
-      setListado(true)
-      setUsadas(await listUsedSources())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'no se pudo leer la carpeta')
-      setImages([])
-    }
+  // Todo el estado cambia dentro de los callbacks de las promesas, nunca
+  // antes (por eso el error se limpia al llegar la respuesta): así se puede
+  // llamar desde el efecto de montaje sin disparar un render en cascada.
+  function buscar(ruta = carpeta): Promise<void> {
     // Álbumes y cuota son extras: si fallan, el selector sigue sirviendo.
     listAlbumes().then(setAlbumes, () => setAlbumes(null))
     fetchCuota().then(setCuota, () => setCuota(null))
+    return Promise.all([listSources(ruta), listUsedSources()]).then(
+      ([resultado, usadas]) => {
+        setError(null)
+        onChange(ruta)
+        setCarpeta(ruta)
+        // Un álbum recién creado vive aquí solo mientras se está adentro: al
+        // salir sin subirle nada desaparece, como en el disco.
+        setNuevos((antes) => antes.filter((n) => `${TODAS}/${n}` === ruta))
+        setImages(resultado.images)
+        setListado(true)
+        setUsadas(usadas)
+      },
+      (e: unknown) => {
+        setError(e instanceof Error ? e.message : 'no se pudo leer la carpeta')
+        setImages([])
+      },
+    )
   }
 
   // Al abrir el editor ya se ve lo que el usuario subió antes.
-  useEffect(() => {
+  const alMontar = useEffectEvent(() => {
     buscar()
+  })
+  useEffect(() => {
+    alMontar()
   }, [])
 
   // Un archivo soltado fuera de la zona haría que el navegador lo abra y se

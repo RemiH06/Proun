@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
-import { fetchOptions, preview, type Caja, type Options } from './api/client'
+import { fetchOptions, preview, type Caja, type Options, type PreviewParams } from './api/client'
 import { AddLayerButtons } from './components/AddLayerButtons'
 import { CanvasControls } from './components/CanvasControls'
 import { ExportButton } from './components/ExportButton'
@@ -12,6 +12,7 @@ import { SourceFolderPicker } from './components/SourceFolderPicker'
 import { SpecIO } from './components/SpecIO'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useSpecState } from './hooks/useSpecState'
+import { useVistaPrevia } from './hooks/useVistaPrevia'
 
 type Vista = 'editor' | 'recolorear'
 
@@ -40,6 +41,13 @@ function useBarra(clave: string) {
   return [abierta, alternar] as const
 }
 
+// Fuera del componente para que sea estable (useVistaPrevia la pone en
+// las dependencias de su efecto).
+async function pedirVistaPrevia(params: PreviewParams) {
+  const { blob, cajas } = await preview(params)
+  return { blob, extra: cajas }
+}
+
 function aspectoDe(resolution: string): number {
   const [ancho, alto] = resolution.split('x').map(Number)
   return ancho > 0 && alto > 0 ? ancho / alto : 16 / 9
@@ -66,13 +74,8 @@ export default function App() {
   } = useSpecState()
   const [folderPath, setFolderPath] = useState('imagenes')
   const [options, setOptions] = useState<Options | null>(null)
-  const [imageUrl, setImageUrl] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [cajas, setCajas] = useState<Caja[]>([])
   const [izqAbierta, alternarIzq] = useBarra('proun.barra.izquierda')
   const [derAbierta, alternarDer] = useBarra('proun.barra.derecha')
-  const lastUrl = useRef<string | null>(null)
 
   useEffect(() => {
     fetchOptions()
@@ -84,37 +87,10 @@ export default function App() {
   }, [])
 
   const debounced = useDebouncedValue(state, 300)
-
-  useEffect(() => {
-    if (debounced.layers.length === 0) {
-      setImageUrl(null)
-      setCajas([])
-      return
-    }
-    let vigente = true
-    setLoading(true)
-    setError(null)
-    preview(debounced)
-      .then(({ blob, cajas }) => {
-        if (!vigente) return
-        const url = URL.createObjectURL(blob)
-        if (lastUrl.current) URL.revokeObjectURL(lastUrl.current)
-        lastUrl.current = url
-        setImageUrl(url)
-        setCajas(cajas)
-      })
-      .catch((e) => {
-        if (vigente) {
-          setError(e instanceof Error ? e.message : 'no se pudo generar la vista previa')
-        }
-      })
-      .finally(() => {
-        if (vigente) setLoading(false)
-      })
-    return () => {
-      vigente = false
-    }
-  }, [debounced])
+  const vistaPrevia = useVistaPrevia<PreviewParams, Caja[]>(
+    debounced.layers.length > 0 ? debounced : null,
+    pedirVistaPrevia,
+  )
 
   const selectedPaths = new Set(
     state.layers.filter((capa) => capa.kind === 'image').map((capa) => capa.path),
@@ -178,11 +154,11 @@ export default function App() {
           </aside>
           <div className="centro">
             <PreviewStage
-              imageUrl={imageUrl}
-              loading={loading}
-              error={error}
+              imageUrl={vistaPrevia.url}
+              loading={vistaPrevia.loading}
+              error={vistaPrevia.error}
               aspecto={aspectoDe(state.resolution)}
-              cajas={cajas}
+              cajas={vistaPrevia.extra ?? []}
               layers={state.layers}
               selectedId={selectedId}
               onSelect={select}

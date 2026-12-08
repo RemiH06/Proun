@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { borrarArchivo, listSources, thumbnailUrl, type SourceImage } from '../api/client'
 
 type Props = {
@@ -13,24 +13,39 @@ export function WallpaperPicker({ selected, onSelect }: Props) {
   const [images, setImages] = useState<SourceImage[]>([])
   const [listado, setListado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  // Arranca en true: la primera búsqueda sale al montar.
+  const [loading, setLoading] = useState(true)
 
-  async function buscar() {
-    setLoading(true)
-    try {
-      setImages((await listSources('wallpapers')).images)
-      setListado(true)
-      setError(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'no se pudo leer la carpeta')
-      setImages([])
-    } finally {
-      setLoading(false)
-    }
+  // Todo el estado cambia dentro de los callbacks de la promesa, nunca
+  // antes: así se puede llamar desde el efecto de montaje sin disparar un
+  // render en cascada. Quien la llama desde un clic prende `loading` antes
+  // (`actualizar`).
+  function buscar(): Promise<void> {
+    return listSources('wallpapers')
+      .then(
+        (resultado) => {
+          setImages(resultado.images)
+          setListado(true)
+          setError(null)
+        },
+        (e: unknown) => {
+          setError(e instanceof Error ? e.message : 'no se pudo leer la carpeta')
+          setImages([])
+        },
+      )
+      .finally(() => setLoading(false))
   }
 
-  useEffect(() => {
+  function actualizar() {
+    setLoading(true)
     buscar()
+  }
+
+  const alMontar = useEffectEvent(() => {
+    buscar()
+  })
+  useEffect(() => {
+    alMontar()
   }, [])
 
   async function borrar(img: SourceImage) {
@@ -53,7 +68,7 @@ export function WallpaperPicker({ selected, onSelect }: Props) {
           Tus wallpapers exportados y sus variantes. Haz clic en uno para volver a colorearlo; ×
           lo borra (si su carpeta se queda sin imágenes, se va con su JSON).
         </p>
-        <button onClick={buscar} disabled={loading}>
+        <button onClick={actualizar} disabled={loading}>
           {loading ? 'buscando...' : 'actualizar'}
         </button>
       </div>
