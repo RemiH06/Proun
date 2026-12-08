@@ -38,7 +38,7 @@ export function IsoControls({ config: c, figures, onUpdate }: Props) {
             // es válido para otra (penrose pide al menos 4).
             onClick={() => onUpdate({ isoFigure: nombre, isoSize: porDefecto })}
           >
-            {nombre}
+            {nombre.replaceAll('_', ' ')}
           </button>
         ))}
       </div>

@@ -1,4 +1,5 @@
-"""Figuras isométricas de cubos, incluidas las imposibles (Penrose).
+"""Figuras isométricas de cubos, incluidas las imposibles (triángulo y
+escalera de Penrose, cubo imposible).
 
 No son 3D de verdad: es un pintor de cubos en proyección isométrica. Cada
 cubo tiene tres caras visibles y cada cara sale en un gris fijo, igual que
@@ -39,6 +40,8 @@ FIGURAS = {
     "cruz": (1, 2, 8),
     "marco": (3, 4, 8),
     "penrose": (4, 5, 10),
+    "cubo_imposible": (5, 6, 10),
+    "escalera_penrose": (3, 4, 6),
 }
 MAX_VOXELS = 4096
 
@@ -210,10 +213,58 @@ def _penrose(n):
     )
 
 
+def _cubo_imposible(n):
+    """Marco de lado n con una arista que pasa por donde no puede.
+
+    En isométrica la esquina de atrás abajo, (0, 0, 0), cae en pantalla
+    justo bajo la de adelante arriba, (n-1, n-1, n-1): las seis aristas que
+    salen de ellas se juntan en el centro. La arista trasera que va por +x
+    se pinta como si estuviera n - 1 pasos más adelante (t negativo), así
+    que tapa a la vertical de adelante y se lee como una sola barra con la
+    arista de arriba. Sus dos últimos cubos se quedan atrás para que entre
+    a la esquina por detrás de la cara lateral, sin costura.
+    """
+    borde = {0, n - 1}
+    return [
+        (x, y, z, -(n - 1) if (y == 0 and z == 0 and 0 < x < n - 2) else 0)
+        for x in range(n) for y in range(n) for z in range(n)
+        if (x in borde) + (y in borde) + (z in borde) >= 2
+    ]
+
+
+def _escalera_penrose(n):
+    """Escalera que sube sin fin, en peldaños de 4 cubos y 1 de alto.
+
+    Cierra con el mismo truco que el triángulo: el último peldaño queda a
+    H = 2n de altura y a (H, H) en el plano, y eso se proyecta sobre el
+    primero. Para que la vuelta mida eso, los lados por +x y +y miden 3n y
+    los de regreso n: A - C = B - D = H y el perímetro (8n) entre 4 da H
+    peldaños. En esta proyección la contrahuella solo se ve al subir hacia
+    -x o -y, así que los lados largos se leen por su perfil escalonado. Lleva
+    dos cubos de grueso para que ese perfil se vea, y el último peldaño se
+    pinta con t = H, por detrás del primero.
+    """
+    alto, peldano = 2 * n, 4
+    camino = [(0, 0)]
+    for dx, dy, largo in ((1, 0, 3 * n), (0, 1, 3 * n), (-1, 0, n), (0, -1, n)):
+        for _ in range(largo):
+            x, y = camino[-1]
+            camino.append((x + dx, y + dy))
+    camino.pop()
+    ultimo = len(camino) - peldano
+    return [
+        (x, y, z, alto if i >= ultimo else 0)
+        for i, (x, y) in enumerate(camino)
+        for z in (i // peldano - 1, i // peldano)
+    ]
+
+
 _FABRICAS = {
     "cubo": _cubo,
     "escalera": _escalera,
     "cruz": _cruz,
     "marco": _marco,
     "penrose": _penrose,
+    "cubo_imposible": _cubo_imposible,
+    "escalera_penrose": _escalera_penrose,
 }

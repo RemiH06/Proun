@@ -87,6 +87,52 @@ class Imposibles(unittest.TestCase):
         self.assertEqual(iso._proyectar(5, 5, 5), iso._proyectar(0, 0, 0))
 
 
+class CuboImposible(unittest.TestCase):
+    def test_solo_la_arista_trasera_se_adelanta(self):
+        n = 6
+        adelantados = [v for v in iso._cubo_imposible(n) if v[3]]
+        self.assertEqual(sorted(v[:3] for v in adelantados), [(x, 0, 0) for x in range(1, n - 2)])
+        self.assertTrue(all(v[3] == -(n - 1) for v in adelantados))
+
+    def test_no_es_el_marco_normal(self):
+        n = 6
+        planos = [list(v[:3]) for v in iso._cubo_imposible(n)]
+        normal = iso.build({"kind": "iso", "voxels": planos})
+        self.assertEqual(normal.tobytes(), iso.build({"kind": "iso", "voxels": [
+            list(v[:3]) for v in iso._marco(n)]}).tobytes())
+        self.assertNotEqual(figura("cubo_imposible", size=n).tobytes(), normal.tobytes())
+
+
+class EscaleraPenrose(unittest.TestCase):
+    def camino(self, n):
+        """Los cubos de arriba de cada columna, en orden de recorrido."""
+        cubos = iso._escalera_penrose(n)
+        return [v for i, v in enumerate(cubos) if i % 2 == 1]
+
+    def test_siempre_sube_o_sigue_igual(self):
+        for n in range(3, 7):
+            alturas = [v[2] for v in self.camino(n)]
+            self.assertTrue(all(b - a in (0, 1) for a, b in zip(alturas, alturas[1:])), n)
+            self.assertEqual(alturas[-1] - alturas[0], 2 * n - 1)
+
+    def test_el_siguiente_peldano_cae_sobre_el_primero(self):
+        """Un paso más allá del último cubo está a (H, H, H) del arranque:
+        en pantalla es el mismo lugar, y la escalera parece cerrar."""
+        for n in range(3, 7):
+            x, y, z, _ = self.camino(n)[-1]
+            siguiente = (x, y - 1, z + 1)
+            alto = 2 * n
+            self.assertEqual(siguiente, (alto, alto, alto), n)
+            self.assertEqual(iso._proyectar(*siguiente), iso._proyectar(0, 0, 0))
+
+    def test_columnas_contiguas_sin_repetir(self):
+        planos = [v[:3] for v in iso._escalera_penrose(4)]
+        self.assertEqual(len(set(planos)), len(planos))
+        columnas = [v[:2] for v in self.camino(4)]
+        self.assertTrue(all(abs(a[0] - b[0]) + abs(a[1] - b[1]) == 1
+                            for a, b in zip(columnas, columnas[1:])))
+
+
 class ConRecolor(unittest.TestCase):
     def test_tres_stops_dan_un_color_por_cara(self):
         im, centros = cubo()
