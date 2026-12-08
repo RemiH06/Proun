@@ -1,4 +1,4 @@
-import { ASCII_CHARS, type FinishConfig, type HalftoneShape } from '../api/client'
+import { ASCII_CHARS, type FinishConfig, type HalftoneShape, type KernelName } from '../api/client'
 
 type Props = {
   finish: FinishConfig
@@ -10,6 +10,12 @@ const FORMAS: Array<{ value: HalftoneShape; label: string }> = [
   { value: 'square', label: 'cuadro' },
   { value: 'diamond', label: 'rombo' },
   { value: 'line', label: 'línea' },
+]
+
+const KERNELS: Array<{ value: KernelName; label: string }> = [
+  { value: 'sharpen', label: 'enfocar' },
+  { value: 'emboss', label: 'relieve' },
+  { value: 'outline', label: 'contorno' },
 ]
 
 // Los efectos de "acabado" que no son manchas (esas ya tienen su
@@ -213,6 +219,61 @@ export function FinishControls({ finish, onUpdate }: Props) {
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="control-group">
+        <span className="control-label">Kuwahara (pintado)</span>
+        <input
+          type="range"
+          min={0}
+          max={0.02}
+          step={0.001}
+          value={finish.kuwahara}
+          aria-valuetext={finish.kuwahara === 0 ? 'apagado' : `radio ${finish.kuwahara}`}
+          onChange={(e) => onUpdate({ kuwahara: Number(e.target.value) })}
+        />
+      </div>
+
+      <div className="control-group">
+        <span className="control-label">Convolución</span>
+        <div className="button-row">
+          <button
+            type="button"
+            className={!finish.kernel.on ? 'active' : ''}
+            onClick={() => onUpdate({ kernel: { ...finish.kernel, on: false } })}
+          >
+            no
+          </button>
+          {KERNELS.map((k) => (
+            <button
+              key={k.value}
+              type="button"
+              className={finish.kernel.on && !finish.kernel.matrix && finish.kernel.name === k.value ? 'active' : ''}
+              onClick={() =>
+                onUpdate({ kernel: { ...finish.kernel, on: true, name: k.value, matrix: null, scale: null, offset: 0 } })
+              }
+            >
+              {k.label}
+            </button>
+          ))}
+          {finish.kernel.matrix && (
+            <button type="button" className={finish.kernel.on ? 'active' : ''}
+              onClick={() => onUpdate({ kernel: { ...finish.kernel, on: true } })}>
+              propia
+            </button>
+          )}
+        </div>
+        {finish.kernel.on && (
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={finish.kernel.amount}
+            aria-label="intensidad de la convolución"
+            onChange={(e) => onUpdate({ kernel: { ...finish.kernel, amount: Number(e.target.value) } })}
+          />
+        )}
       </div>
 
       <div className="control-group">

@@ -41,7 +41,8 @@ VISTA_PREVIA_LADO = 1024
 # Nombre de cada efecto en el sufijo del archivo; el resto del acabado
 # (viñeta, grano...) cuenta junto como "acabado".
 _EFECTOS = {"shift": "desfase", "tilt_shift": "tiltshift", "median": "mediana",
-            "edges": "bordes", "dither": "tramado", "halftone": "semitono", "ascii": "ascii"}
+            "kuwahara": "kuwahara", "kernel": "convolucion", "edges": "bordes",
+            "dither": "tramado", "halftone": "semitono", "ascii": "ascii"}
 
 
 def _flip_mode(flip_h: bool, flip_v: bool) -> str:

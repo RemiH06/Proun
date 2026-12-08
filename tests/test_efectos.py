@@ -1,5 +1,7 @@
-"""Pruebas de proun.ops.efectos (shift, tilt_shift, median, edges, dither,
-halftone) a través de `finish.apply`, que es por donde entran."""
+"""Pruebas de proun.ops.efectos (shift, tilt_shift, median, kuwahara,
+kernel, edges, dither, halftone, ascii) a través de `finish.apply`, que es
+por donde entran. Lo que comparte con Zootropo va además en
+`contrato/casos.json` (tests/test_contrato.py)."""
 
 import unittest
 
@@ -88,6 +90,64 @@ class Focales(unittest.TestCase):
         salida = aplicar(im, {"edges": 1})
         self.assertLess(salida.getpixel((20, 30))[0], 100)
         self.assertEqual(salida.getpixel((5, 5))[:3], (200, 200, 200))
+
+
+class Kuwahara(unittest.TestCase):
+    def test_mancha_las_rayas_en_un_tono_parejo(self):
+        im = Image.new("RGBA", (300, 300), (40, 40, 40, 255))
+        dibujo = ImageDraw.Draw(im)
+        for x in range(0, 300, 2):
+            dibujo.line((x, 0, x, 299), fill=(200, 200, 200, 255))
+        salida = aplicar(im, {"kuwahara": {"radius": 0.02}}).convert("L")
+        # Antes la desviación es de 80; la ventana de 7 sobre rayas de 2 px
+        # todavía alterna 4 y 3 rayas claras, de ahí lo que queda.
+        self.assertLess(ImageStat.Stat(salida.crop((20, 20, 280, 280))).stddev[0], 15)
+
+    def test_radio_chico_queda_en_dos_pixeles(self):
+        """En una imagen chica el radio mínimo sigue siendo una ventana de 3x3:
+        un punto suelto cae en los cuatro cuadrantes y se diluye a 255/9."""
+        im = Image.new("RGBA", (20, 20), (0, 0, 0, 255))
+        im.putpixel((10, 10), (255, 255, 255, 255))
+        self.assertEqual(aplicar(im, {"kuwahara": 0.001}).getpixel((10, 10))[:3], (28, 28, 28))
+
+
+class Kernel(unittest.TestCase):
+    def test_la_orilla_tambien_se_filtra(self):
+        im = Image.new("RGBA", (10, 10), (64, 64, 64, 255))
+        salida = aplicar(im, {"kernel": {"matrix": [0] * 12 + [2] + [0] * 12, "scale": 1}})
+        self.assertEqual(salida.getcolors(), [(100, (128, 128, 128, 255))])
+
+    def test_orilla_repite_el_borde(self):
+        from proun.ops.efectos import _con_orilla
+        im = Image.new("L", (3, 2))
+        im.putdata([1, 2, 3, 4, 5, 6])
+        con = _con_orilla(im, 2)
+        self.assertEqual(con.size, (7, 6))
+        self.assertEqual([con.getpixel((x, 0)) for x in range(7)], [1, 1, 1, 2, 3, 3, 3])
+        self.assertEqual([con.getpixel((6, y)) for y in range(6)], [3, 3, 3, 6, 6, 6])
+
+    def test_amount_mezcla(self):
+        im = Image.new("RGBA", (10, 10), (100, 100, 100, 255))
+        salida = aplicar(im, {"kernel": {"matrix": [0] * 4 + [2] + [0] * 4, "scale": 1, "amount": 0.5}})
+        self.assertEqual(salida.getpixel((5, 5))[:3], (150, 150, 150))
+
+    def test_validacion(self):
+        for malo in ({"matrix": [1] * 9, "name": "emboss"}, {"matrix": [1] * 8}, {"matrix": "x"},
+                     {"scale": 0}, {"offset": 300}, {"amount": 2}, {"tamano": 3}, 5):
+            with self.assertRaises(SpecError, msg=malo):
+                aplicar(degradado(), {"kernel": malo})
+
+
+class Orillas(unittest.TestCase):
+    def test_bordes_sin_contorno_falso_en_la_orilla(self):
+        """Una imagen lisa no tiene bordes, tampoco en su primera columna."""
+        im = Image.new("RGBA", (10, 10), (90, 120, 150, 255))
+        self.assertEqual(aplicar(im, {"edges": 1}).getcolors(), [(100, (90, 120, 150, 255))])
+
+    def test_bordes_ve_un_contorno_que_toca_la_orilla(self):
+        im = Image.new("RGBA", (10, 10), (250, 250, 250, 255))
+        ImageDraw.Draw(im).rectangle((0, 0, 9, 4), fill=(200, 200, 200, 255))
+        self.assertLess(aplicar(im, {"edges": 1}).getpixel((0, 5))[0], 200)
 
 
 class Tramado(unittest.TestCase):

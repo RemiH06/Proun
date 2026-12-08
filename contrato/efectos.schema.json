@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:proun:contrato:efectos",
-  "x-version": "1.0.0",
+  "x-version": "1.1.0",
   "title": "finish",
   "description": "Acabados y efectos de imagen sobre un raster RGBA. Todo es opcional; lo que no se declara, o se declara con 0, false o un objeto vacío, no se aplica. Se aplican en el orden de `x-orden`. Todos conservan el alfa de lo que reciben. Las distancias van en fracción del lado mayor de la imagen (salvo `blur`), para que una vista previa achicada se vea igual que el export.",
-  "x-orden": ["blur", "tilt_shift", "median", "edges", "brightness", "contrast", "saturation", "stain", "overlay", "vignette", "grain", "shift", "halftone", "dither", "ascii"],
+  "x-orden": ["blur", "tilt_shift", "median", "kuwahara", "kernel", "edges", "brightness", "contrast", "saturation", "stain", "overlay", "vignette", "grain", "shift", "halftone", "dither", "ascii"],
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -19,6 +19,14 @@
     "median": {
       "description": "Filtro focal de mediana de NxN: aplana texturas sin borrar bordes.",
       "type": "integer", "enum": [3, 5, 7]
+    },
+    "kuwahara": {
+      "description": "Filtro de Kuwahara: cada píxel toma el color medio del cuadrante con menos varianza, de los cuatro de lado radio + 1 que lo tienen en una esquina. Aplana texturas en manchas y deja los bordes nítidos. Un número suelto es `radius`.",
+      "anyOf": [{"$ref": "#/$defs/kuwahara/properties/radius"}, {"$ref": "#/$defs/kuwahara"}]
+    },
+    "kernel": {
+      "description": "Convolución de 3x3 o 5x5 por canal, en píxeles (como `median` y `edges`). En la orilla se repite el píxel del borde, así que también se filtra. Un texto suelto es `name`.",
+      "anyOf": [{"$ref": "#/$defs/kernel/properties/name"}, {"$ref": "#/$defs/kernel"}]
     },
     "edges": {
       "description": "Filtro focal de bordes: dibuja los contornos en oscuro encima, con esta fuerza.",
@@ -105,6 +113,23 @@
       },
       "if": {"properties": {"mode": {"const": "cmyk"}}, "required": ["mode"]},
       "then": {"properties": {"ink": false, "paper": false}}
+    },
+    "kuwahara": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "radius": {"description": "Radio, fracción del lado mayor; en píxeles se redondea a par (mínimo 2).", "type": "number", "minimum": 0.001, "maximum": 0.02, "default": 0.004}
+      }
+    },
+    "kernel": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "name": {"description": "Matriz con nombre (3x3): sharpen [0,-1,0,-1,5,-1,0,-1,0], emboss [-2,-1,0,-1,1,1,0,1,2], outline [-1,-1,-1,-1,8,-1,-1,-1,-1].", "enum": ["sharpen", "emboss", "outline"], "default": "sharpen"},
+        "matrix": {"description": "Matriz propia por filas, 9 o 25 números.", "type": "array", "items": {"type": "number", "minimum": -1000, "maximum": 1000}, "anyOf": [{"minItems": 9, "maxItems": 9}, {"minItems": 25, "maxItems": 25}]},
+        "scale": {"description": "Divisor del resultado. Por defecto, la suma de la matriz, o 1 si suma 0.", "type": "number", "exclusiveMinimum": 0, "maximum": 10000},
+        "offset": {"description": "Se suma después de dividir.", "type": "number", "minimum": -255, "maximum": 255, "default": 0},
+        "amount": {"description": "Mezcla con la imagen de entrada: 0 la deja igual, 1 es solo la convolución.", "type": "number", "minimum": 0, "maximum": 1, "default": 1}
+      },
+      "not": {"required": ["name", "matrix"]}
     },
     "dither": {
       "type": "object", "additionalProperties": false,

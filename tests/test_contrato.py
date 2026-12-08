@@ -98,6 +98,10 @@ def revisar(prueba, original, salida, espera):
     elif "luma_media" in espera:
         media = ImageStat.Stat(luma(salida).crop(tuple(espera["luma_media"]))).mean[0]
         prueba.assertAlmostEqual(media, espera["valor"], delta=espera["tolerancia"])
+    elif "desviacion_luma" in espera:
+        bajo, alto = espera["entre"]
+        desviacion = ImageStat.Stat(luma(salida).crop(tuple(espera["desviacion_luma"]))).stddev[0]
+        prueba.assertTrue(bajo <= desviacion <= alto, desviacion)
     elif "fraccion_oscura" in espera:
         zona = luma(salida).crop(tuple(espera["fraccion_oscura"]))
         fraccion = sum(zona.histogram()[:128]) / (zona.width * zona.height)
@@ -159,6 +163,11 @@ def muestras(sub):
         return ["#141210", "abc", [1, 2, 3]], ["#12345", [1, 2], "rojo"]
     if "$ref" in sub:
         return muestras(resolver(sub["$ref"]))
+    if sub.get("type") == "array":
+        # Por ahora la única lista es la matriz de `kernel`: 9 o 25 números.
+        identidad = [0] * 4 + [1] + [0] * 4
+        return ([identidad, [0] * 12 + [1] + [0] * 12],
+                [[1] * 4, [1] * 16, identidad[:-1] + ["1"], identidad[:-1] + [2000], "1"])
     if "anyOf" in sub:
         return [v for rama in sub["anyOf"] for v in muestras(rama)[0]], []
     if "const" in sub:
@@ -240,7 +249,9 @@ class SchemaContraMotor(unittest.TestCase):
                 continue
             propiedades = objeto["properties"]
             for propiedad, esquema in propiedades.items():
-                ancla = next(p for p in propiedades if p != propiedad)
+                ancla = next((p for p in propiedades if p != propiedad and "default" in propiedades[p]), None)
+                if "default" not in esquema or ancla is None:
+                    continue
                 base = {ancla: propiedades[ancla]["default"]}
                 with self.subTest(efecto=nombre, propiedad=propiedad):
                     self.assertEqual(

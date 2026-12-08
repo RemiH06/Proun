@@ -98,6 +98,8 @@ COLORMAPS = {
     # El azul es el del proyecto (#3ba7ff).
     "blanco_azul": ((255, 255, 255), (59, 167, 255)),
     "negro_azul": ((0, 0, 0), (59, 167, 255)),
+    # Copia al cianotipo: sombras en azul de Prusia, luces en el papel.
+    "cianotipo": ((16, 42, 86), (238, 240, 234)),
 }
 
 

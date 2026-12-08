@@ -24,6 +24,8 @@ entera y anota de qué versión la copió.
 - Un efecto en 0, `false` o con objeto vacío no se aplica.
 - `grain` y `stain` necesitan semilla. El contrato no fija el generador:
   cada implementación es determinista consigo misma, no con las demás.
+- Los filtros focales en píxeles (`median`, `kernel`, `edges`) tratan la
+  orilla repitiendo el píxel del borde: la orilla se filtra como el resto.
 - `"auto"` en un color se resuelve con el color principal de quien llama.
 - Los casos no piden píxeles idénticos entre implementaciones, solo
   propiedades (colores presentes, proporción de tinta, qué zona queda más
@@ -55,6 +57,7 @@ el fin excluido. La luminancia es la de ITU-R 601
 | `pixel`, `rgb` | el píxel es ese color, a `tolerancia` por canal (0 si no viene) |
 | `luma`, `entre` | la luminancia del píxel cae en el rango, extremos incluidos |
 | `luma_media`, `valor`, `tolerancia` | la luminancia media de la caja |
+| `desviacion_luma`, `entre` | la desviación estándar de la luminancia de la caja cae en el rango |
 | `fraccion_oscura`, `valor`, `tolerancia` | la fracción de píxeles oscuros de la caja |
 | `mas_oscura`, `que` | la primera caja tiene menor luminancia media que la segunda |
 | `igual`, `a` | las dos cajas tienen los mismos píxeles |

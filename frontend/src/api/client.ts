@@ -290,6 +290,9 @@ export type FinishConfig = {
   shiftAngle: number
   tiltShift: { on: boolean; focus: number; band: number; blur: number }
   median: 0 | 3 | 5 | 7
+  // Radio como fracción del lado mayor; 0 lo apaga.
+  kuwahara: number
+  kernel: KernelConfig
   edges: number
   dither: { on: boolean; levels: number; color: boolean; mode: 'floyd' | 'bayer' }
   halftone: HalftoneConfig
@@ -306,6 +309,20 @@ export type AsciiConfig = {
 }
 
 export const ASCII_CHARS = ' .:-=+*#%@'
+
+export type KernelName = 'sharpen' | 'emboss' | 'outline'
+
+// El editor elige entre las matrices con nombre del motor; una matriz propia
+// solo llega importando un JSON, y se conserva tal cual (con su escala y
+// desplazamiento) para que exportar de vuelta no la pierda.
+export type KernelConfig = {
+  on: boolean
+  name: KernelName
+  matrix: number[] | null
+  scale: number | null
+  offset: number
+  amount: number
+}
 
 export type HalftoneShape = 'circle' | 'square' | 'diamond' | 'line'
 
@@ -333,6 +350,8 @@ export function defaultFinish(): FinishConfig {
     shiftAngle: 0,
     tiltShift: { on: false, focus: 0.5, band: 0.2, blur: 0.008 },
     median: 0,
+    kuwahara: 0,
+    kernel: { on: false, name: 'sharpen', matrix: null, scale: null, offset: 0, amount: 1 },
     edges: 0,
     dither: { on: false, levels: 2, color: false, mode: 'floyd' },
     halftone: {
@@ -358,6 +377,14 @@ export function toFinishDict(f: FinishConfig): Record<string, unknown> | undefin
     out.tilt_shift = { focus: f.tiltShift.focus, band: f.tiltShift.band, blur: f.tiltShift.blur }
   }
   if (f.median) out.median = f.median
+  if (f.kuwahara > 0) out.kuwahara = { radius: f.kuwahara }
+  if (f.kernel.on) {
+    const k = f.kernel
+    const base: Record<string, unknown> = k.matrix ? { matrix: k.matrix } : { name: k.name }
+    if (k.scale !== null) base.scale = k.scale
+    if (k.offset !== 0) base.offset = k.offset
+    out.kernel = { ...base, amount: k.amount }
+  }
   if (f.edges > 0) out.edges = f.edges
   if (f.dither.on) {
     out.dither = { levels: f.dither.levels, color: f.dither.color, mode: f.dither.mode }
@@ -784,6 +811,23 @@ function parseFinishDict(raw: unknown): FinishConfig {
     }
   }
   if (raw.median === 3 || raw.median === 5 || raw.median === 7) f.median = raw.median
+  if (typeof raw.kuwahara === 'number') f.kuwahara = raw.kuwahara
+  if (esObjeto(raw.kuwahara)) f.kuwahara = typeof raw.kuwahara.radius === 'number' ? raw.kuwahara.radius : 0.004
+  const kernel = typeof raw.kernel === 'string' ? { name: raw.kernel } : raw.kernel
+  if (esObjeto(kernel)) {
+    const nombres: KernelName[] = ['sharpen', 'emboss', 'outline']
+    const matriz = Array.isArray(kernel.matrix) && kernel.matrix.every((v) => typeof v === 'number')
+      ? (kernel.matrix as number[])
+      : null
+    f.kernel = {
+      on: true,
+      name: nombres.find((n) => n === kernel.name) ?? 'sharpen',
+      matrix: matriz,
+      scale: typeof kernel.scale === 'number' ? kernel.scale : null,
+      offset: typeof kernel.offset === 'number' ? kernel.offset : 0,
+      amount: typeof kernel.amount === 'number' ? kernel.amount : 1,
+    }
+  }
   if (typeof raw.edges === 'number') f.edges = raw.edges
   if (typeof raw.dither === 'number') f.dither = { ...f.dither, on: true, levels: raw.dither }
   if (esObjeto(raw.dither)) {

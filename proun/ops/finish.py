@@ -12,8 +12,8 @@ vez de comer alfa). La diferencia es el momento: `background.stain` mancha
 solo el papel, antes de que se apilen las capas; este corre al final, así que
 lo que queda manchado es el resultado completo, no lo que hay debajo.
 
-Los efectos de `efectos.py` (shift, tilt_shift, median, edges, dither,
-halftone, ascii) también son claves de `finish`; ver su docstring. Los
+Los efectos de `efectos.py` (shift, tilt_shift, median, kuwahara, kernel,
+edges, dither, halftone, ascii) también son claves de `finish`; ver su docstring. Los
 focales van justo después del desenfoque, y el desfase, el semitono, el
 tramado y el ASCII al final, porque son lo último que le pasaría a una
 impresión.
@@ -30,7 +30,8 @@ from . import efectos
 from . import stain as stain_op
 
 _KEYS = {"vignette", "grain", "blur", "contrast", "brightness", "saturation", "overlay", "stain",
-         "shift", "tilt_shift", "median", "edges", "dither", "halftone", "ascii"}
+         "shift", "tilt_shift", "median", "kuwahara", "kernel", "edges", "dither", "halftone",
+         "ascii"}
 _STAIN_KEYS = {"amount", "scale", "octaves", "threshold", "color", "invert"}
 _OVERLAY_KEYS = {"color", "opacity", "mode"}
 
@@ -56,6 +57,7 @@ def apply(im: Image.Image, main, spec=None, rng=None) -> Image.Image:
         im = im.filter(ImageFilter.GaussianBlur(_number(blur, "finish.blur", 0, 200)))
 
     for key, efecto in (("tilt_shift", efectos.tilt_shift), ("median", efectos.mediana),
+                        ("kuwahara", efectos.kuwahara), ("kernel", efectos.kernel),
                         ("edges", efectos.bordes)):
         if spec.get(key):
             im = efecto(im, spec[key])

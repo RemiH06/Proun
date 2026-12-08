@@ -13,6 +13,16 @@ Formas aceptadas, todas como claves de `finish`:
         no vale la espera.
     "edges": 0.6
         filtro focal de bordes: dibuja los contornos en oscuro encima.
+    "kuwahara": 0.004 o {"radius": 0.004}
+        filtro de Kuwahara: cada píxel toma el color medio del cuadrante
+        (de los cuatro que lo tienen en una esquina) con menos varianza.
+        Aplana texturas en manchas y deja los bordes nítidos: se ve pintado.
+    "kernel": "sharpen" o {"name": "sharpen", "amount": 1} o
+              {"matrix": [9 o 25 números], "scale": 1, "offset": 0}
+        convolución de 3x3 o 5x5 por canal, con una matriz con nombre
+        (`KERNELS`) o propia. `scale` divide (por defecto, la suma de la
+        matriz, o 1 si suma 0) y `offset` se suma después. `amount` mezcla
+        con la imagen de entrada. Va en píxeles, como `median` y `edges`.
     "dither": 2 o {"levels": 2, "color": false, "mode": "floyd"}
         tramado a `levels` grises, o a `levels` niveles por canal con
         `color`. `mode` "floyd" difunde el error (Floyd-Steinberg, grano
@@ -52,6 +62,11 @@ _ANGULOS_CMYK = {"c": 15, "m": 75, "y": 0, "k": 45}
 _TINTA, _PAPEL = "#141210", "#f2efe8"
 _CARACTERES = " .:-=+*#%@"
 TRAMADOS = ("floyd", "bayer")
+KERNELS = {
+    "sharpen": (0, -1, 0, -1, 5, -1, 0, -1, 0),
+    "emboss": (-2, -1, 0, -1, 1, 1, 0, 1, 2),
+    "outline": (-1, -1, -1, -1, 8, -1, -1, -1, -1),
+}
 
 
 def desfase(im: Image.Image, spec) -> Image.Image:
@@ -109,9 +124,102 @@ def bordes(im: Image.Image, spec) -> Image.Image:
     base = im.convert("RGB")
     # FIND_EDGES da bordes tenues: se amplifican y se invierten para que
     # queden como trazo oscuro, y se multiplican sobre la imagen.
-    trazo = ImageOps.grayscale(base).filter(ImageFilter.FIND_EDGES)
+    # Con el borde repetido afuera, la orilla también se filtra (Pillow la
+    # deja tal cual), como pide el contrato.
+    trazo = ImageOps.grayscale(_con_orilla(base, 1)).filter(ImageFilter.FIND_EDGES)
+    trazo = trazo.crop((1, 1, 1 + base.width, 1 + base.height))
     trazo = trazo.point([max(0, 255 - v * 4) for v in range(256)])
     return _con_alfa(im, Image.blend(base, ImageChops.multiply(base, trazo.convert("RGB")), fuerza))
+
+
+def kuwahara(im: Image.Image, spec) -> Image.Image:
+    spec = _objeto(spec, "kuwahara", "radius", {"radius"})
+    fraccion = numero(spec.get("radius", 0.004), "finish.kuwahara.radius", 0.001, 0.02)
+    # Radio par: cada cuadrante es una ventana de (radio + 1) de lado con el
+    # píxel en una esquina, y su centro cae a medio radio, en un píxel entero.
+    medio = max(1, round(fraccion * max(im.size) / 2))
+    base = im.convert("RGB")
+    gris = ImageOps.grayscale(base)
+    # La varianza de cada ventana es E[g^2] - E[g]^2. Pillow solo promedia
+    # en 8 bits, así que g^2 va partido en byte alto y bajo: el error que
+    # queda (unas decenas de niveles^2) no cambia cuál cuadrante gana donde
+    # importa, en los bordes.
+    alto = gris.point([v * v // 256 for v in range(256)])
+    bajo = gris.point([v * v % 256 for v in range(256)])
+    caja = ImageFilter.BoxBlur(medio)
+    momentos = Image.merge("RGB", (gris, alto, bajo)).filter(caja)
+    colores = base.filter(caja)
+
+    mejor_varianza = mejor_color = None
+    for dx in (-medio, medio):
+        for dy in (-medio, medio):
+            media, cuadrado_alto, cuadrado_bajo = _mover(momentos, dx, dy).split()
+            varianza = ImageMath.lambda_eval(
+                lambda a: a["h"] * 256.0 + a["l"] - a["m"] * a["m"],
+                h=cuadrado_alto.convert("F"), l=cuadrado_bajo.convert("F"), m=media.convert("F"))
+            color = _mover(colores, dx, dy)
+            if mejor_varianza is None:
+                mejor_varianza, mejor_color = varianza, color
+                continue
+            gana = ImageMath.lambda_eval(lambda a: (a["v"] < a["w"]) * 255, v=varianza, w=mejor_varianza)
+            mejor_color = Image.composite(color, mejor_color, gana.convert("L"))
+            mejor_varianza = ImageMath.lambda_eval(lambda a: a["min"](a["v"], a["w"]), v=varianza,
+                                                   w=mejor_varianza)
+    return _con_alfa(im, mejor_color)
+
+
+def kernel(im: Image.Image, spec) -> Image.Image:
+    if isinstance(spec, str):
+        spec = {"name": spec}
+    if not isinstance(spec, dict):
+        raise SpecError(f"finish.kernel debe ser un nombre o un objeto, llegó {spec!r}")
+    desconocidas = set(spec) - {"name", "matrix", "scale", "offset", "amount"}
+    if desconocidas:
+        raise SpecError(f"claves desconocidas en finish.kernel: {sorted(desconocidas)}")
+    if "name" in spec and "matrix" in spec:
+        raise SpecError("finish.kernel lleva name o matrix, no los dos")
+    if "matrix" in spec:
+        matriz = spec["matrix"]
+        if not isinstance(matriz, list) or len(matriz) not in (9, 25):
+            raise SpecError(f"finish.kernel.matrix debe ser una lista de 9 o 25 números, llegó {matriz!r}")
+        matriz = [numero(v, "finish.kernel.matrix", -1000, 1000) for v in matriz]
+    else:
+        nombre = spec.get("name", "sharpen")
+        if nombre not in KERNELS:
+            raise SpecError(f"finish.kernel.name debe ser uno de {sorted(KERNELS)}, llegó {nombre!r}")
+        matriz = list(KERNELS[nombre])
+    escala = numero(spec["scale"], "finish.kernel.scale", 0.001, 10000) if "scale" in spec else (sum(matriz) or 1)
+    desplazamiento = numero(spec.get("offset", 0), "finish.kernel.offset", -255, 255)
+    cantidad = numero(spec.get("amount", 1), "finish.kernel.amount", 0, 1)
+    lado = 3 if len(matriz) == 9 else 5
+    base = im.convert("RGB")
+    # Pillow deja sin filtrar la orilla que la matriz no alcanza a cubrir;
+    # con el borde repetido afuera, la orilla se filtra como el resto.
+    margen = lado // 2
+    filtrada = (_con_orilla(base, margen)
+                .filter(ImageFilter.Kernel((lado, lado), matriz, escala, desplazamiento))
+                .crop((margen, margen, margen + base.width, margen + base.height)))
+    return _con_alfa(im, Image.blend(base, filtrada, cantidad))
+
+
+def _con_orilla(im: Image.Image, margen: int) -> Image.Image:
+    """`im` con `margen` píxeles más por lado, repitiendo la fila o columna
+    del borde (las esquinas repiten el píxel de la esquina)."""
+    ancho, alto = im.size
+    lienzo = Image.new(im.mode, (ancho + 2 * margen, alto + 2 * margen))
+    lienzo.paste(im, (margen, margen))
+    for caja, destino, tamano in (
+        ((0, 0, ancho, 1), (margen, 0), (ancho, margen)),
+        ((0, alto - 1, ancho, alto), (margen, margen + alto), (ancho, margen)),
+        ((0, 0, 1, alto), (0, margen), (margen, alto)),
+        ((ancho - 1, 0, ancho, alto), (margen + ancho, margen), (margen, alto)),
+        ((0, 0, 1, 1), (0, 0), (margen, margen)),
+        ((ancho - 1, 0, ancho, 1), (margen + ancho, 0), (margen, margen)),
+        ((0, alto - 1, 1, alto), (0, margen + alto), (margen, margen)),
+        ((ancho - 1, alto - 1, ancho, alto), (margen + ancho, margen + alto), (margen, margen)),
+    ):
+        lienzo.paste(im.crop(caja).resize(tamano, Image.Resampling.NEAREST), destino)
+    return lienzo
 
 
 def tramado(im: Image.Image, spec) -> Image.Image:

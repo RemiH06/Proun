@@ -1225,6 +1225,14 @@ class Recolor(unittest.TestCase):
         colores = Image.open(io.BytesIO(resp.content)).convert("RGB").getcolors()
         self.assertEqual({c for _, c in colores}, {(20, 18, 16), (242, 239, 232)})
 
+    def test_cada_efecto_tiene_su_sufijo(self):
+        """Los efectos de `efectos.py` llevan su nombre en el archivo; solo los
+        ajustes de `finish.py` se juntan como "acabado"."""
+        from api.routes_recolor import _EFECTOS
+        from proun.ops import finish
+        basicos = {"vignette", "grain", "blur", "contrast", "brightness", "saturation", "overlay", "stain"}
+        self.assertEqual(set(_EFECTOS), finish._KEYS - basicos)
+
     def test_efecto_invalido_da_400(self):
         resp = client.post("/api/recolor/preview", json={
             "path": str(WALLPAPER), "finish": {"median": 4},
