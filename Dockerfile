@@ -22,9 +22,10 @@ COPY api/ api/
 COPY recolorear.py ./
 COPY docs/ docs/
 COPY --from=frontend /frontend/dist frontend/dist
-# fuentes/ llega montada de solo lectura; wallpapers/ es un volumen que el
-# usuario sin privilegios tiene que poder escribir.
-RUN mkdir fuentes wallpapers && chown proun:proun wallpapers
+# usuarios/ es un volumen (la carpeta de cada usuario: sus imágenes y sus
+# wallpapers, ver api/paths.py) que el usuario sin privilegios tiene que
+# poder escribir. El volumen nuevo hereda este dueño al crearse.
+RUN mkdir usuarios && chown proun:proun usuarios
 USER proun
 EXPOSE 8030
 # 0.0.0.0 dentro del contenedor (su propia red); en el host se publica solo

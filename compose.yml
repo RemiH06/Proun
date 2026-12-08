@@ -5,7 +5,7 @@
 #
 # Levantar:   docker compose up -d --build
 # Apagar:     docker compose down   (lo público se apaga desde el túnel)
-# fuentes/ se copia aparte junto a este archivo (no está en git).
+# Cada quien sube sus imágenes desde la página: nada del servidor se monta.
 
 services:
   proun:
@@ -15,10 +15,9 @@ services:
     ports:
       - "127.0.0.1:8031:8030"
     volumes:
-      - ./fuentes:/app/fuentes:ro
-      - wallpapers:/app/wallpapers
+      - usuarios:/app/usuarios
     environment:
-      PROUN_CUOTA_MB: "5120"  # wallpapers/ no pasa de 5 GB (api/paths.py)
+      PROUN_CUOTA_MB: "1024"  # por usuario, imágenes y wallpapers juntos (api/paths.py)
       # Token de Access validado en el origen. No son secretos: el equipo y
       # el AUD salen en la redirección al login.
       PROUN_ACCESS_EQUIPO: restless-bird-2e12.cloudflareaccess.com
@@ -41,4 +40,4 @@ services:
       retries: 3
 
 volumes:
-  wallpapers:
+  usuarios:
