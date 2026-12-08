@@ -1,4 +1,4 @@
-import type { FinishConfig, HalftoneShape } from '../api/client'
+import { ASCII_CHARS, type FinishConfig, type HalftoneShape } from '../api/client'
 
 type Props = {
   finish: FinishConfig
@@ -258,6 +258,19 @@ export function FinishControls({ finish, onUpdate }: Props) {
         </div>
         {finish.dither.on && (
           <div className="sub-controls">
+            <div className="button-row">
+              {(['floyd', 'bayer'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={finish.dither.mode === m ? 'active' : ''}
+                  onClick={() => onUpdate({ dither: { ...finish.dither, mode: m } })}
+                  title={m === 'floyd' ? 'difunde el error: grano orgánico' : 'matriz ordenada de 8x8'}
+                >
+                  {m === 'floyd' ? 'difuso' : 'ordenado'}
+                </button>
+              ))}
+            </div>
             <span className="control-label">niveles: {finish.dither.levels}</span>
             <input
               type="range"
@@ -347,6 +360,70 @@ export function FinishControls({ finish, onUpdate }: Props) {
                 </div>
               </>
             )}
+          </div>
+        )}
+      </div>
+
+      <div className="control-group">
+        <span className="control-label">Texto (ascii)</span>
+        <div className="button-row">
+          <button
+            type="button"
+            className={finish.ascii.on ? 'active' : ''}
+            onClick={() => onUpdate({ ascii: { ...finish.ascii, on: !finish.ascii.on } })}
+          >
+            {finish.ascii.on ? 'activo' : 'apagado'}
+          </button>
+          {finish.ascii.on && (
+            <button
+              type="button"
+              className={finish.ascii.color ? 'active' : ''}
+              onClick={() => onUpdate({ ascii: { ...finish.ascii, color: !finish.ascii.color } })}
+            >
+              {finish.ascii.color ? 'a color' : 'una tinta'}
+            </button>
+          )}
+        </div>
+        {finish.ascii.on && (
+          <div className="sub-controls">
+            <span className="control-label">celda</span>
+            <input
+              type="range"
+              min={0.004}
+              max={0.05}
+              step={0.001}
+              value={finish.ascii.cell}
+              onChange={(e) => onUpdate({ ascii: { ...finish.ascii, cell: Number(e.target.value) } })}
+            />
+            <span className="control-label">caracteres, de claro a denso</span>
+            <input
+              type="text"
+              maxLength={64}
+              value={finish.ascii.chars}
+              aria-label="caracteres del más claro al más denso"
+              onChange={(e) => onUpdate({ ascii: { ...finish.ascii, chars: e.target.value } })}
+              onBlur={() => {
+                // El motor pide al menos dos caracteres: vacío vuelve al juego de siempre.
+                if (finish.ascii.chars.length < 2) onUpdate({ ascii: { ...finish.ascii, chars: ASCII_CHARS } })
+              }}
+            />
+            <span className="control-label">{finish.ascii.color ? 'papel' : 'tinta y papel'}</span>
+            <div className="button-row">
+              {!finish.ascii.color && (
+                <input
+                  type="color"
+                  aria-label="color de las letras"
+                  value={finish.ascii.ink}
+                  onChange={(e) => onUpdate({ ascii: { ...finish.ascii, ink: e.target.value } })}
+                />
+              )}
+              <input
+                type="color"
+                aria-label="color del papel"
+                value={finish.ascii.paper}
+                onChange={(e) => onUpdate({ ascii: { ...finish.ascii, paper: e.target.value } })}
+              />
+            </div>
           </div>
         )}
       </div>

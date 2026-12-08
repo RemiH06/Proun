@@ -13,9 +13,16 @@ Formas aceptadas, todas como claves de `finish`:
         no vale la espera.
     "edges": 0.6
         filtro focal de bordes: dibuja los contornos en oscuro encima.
-    "dither": 2 o {"levels": 2, "color": false}
-        tramado Floyd-Steinberg a `levels` grises, o a `levels` niveles por
-        canal con `color`.
+    "dither": 2 o {"levels": 2, "color": false, "mode": "floyd"}
+        tramado a `levels` grises, o a `levels` niveles por canal con
+        `color`. `mode` "floyd" difunde el error (Floyd-Steinberg, grano
+        orgánico); "bayer" compara contra una matriz de 8x8 repetida
+        (trama ordenada, la cuadrícula de las consolas viejas).
+    "ascii": {"cell": 0.01, "chars": " .:-=+*#%@", "color": false,
+              "ink": "#141210", "paper": "#f2efe8"}
+        la imagen como texto: una letra por celda, más densa donde hay más
+        tinta. Con papel claro la tinta es lo oscuro; con papel oscuro, lo
+        claro. Con `color` cada letra toma el color medio de su celda.
     "halftone": {"cell": 0.008, "angle": 45, "mode": "gray", "shape": "circle",
                  "ink": "#141210", "paper": "#f2efe8"}
         semitono de imprenta. En "gray" una sola tinta; en "cmyk" cuatro
@@ -33,15 +40,18 @@ from __future__ import annotations
 
 import math
 
-from PIL import Image, ImageChops, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageMath, ImageOps
 
 from .. import colors
 from ..errors import SpecError
 from .recolor import separar
+from .text import DEFAULT_FONTS
 
 FORMAS = ("circle", "square", "diamond", "line")
 _ANGULOS_CMYK = {"c": 15, "m": 75, "y": 0, "k": 45}
 _TINTA, _PAPEL = "#141210", "#f2efe8"
+_CARACTERES = " .:-=+*#%@"
+TRAMADOS = ("floyd", "bayer")
 
 
 def desfase(im: Image.Image, spec) -> Image.Image:
@@ -105,7 +115,10 @@ def bordes(im: Image.Image, spec) -> Image.Image:
 
 
 def tramado(im: Image.Image, spec) -> Image.Image:
-    spec = _objeto(spec, "dither", "levels", {"levels", "color"})
+    spec = _objeto(spec, "dither", "levels", {"levels", "color", "mode"})
+    modo = spec.get("mode", "floyd")
+    if modo not in TRAMADOS:
+        raise SpecError(f"finish.dither.mode debe ser uno de {TRAMADOS}, llegó {modo!r}")
     color = spec.get("color", False)
     if not isinstance(color, bool):
         raise SpecError(f"finish.dither.color debe ser true o false, llegó {color!r}")
@@ -115,12 +128,88 @@ def tramado(im: Image.Image, spec) -> Image.Image:
     niveles = spec.get("levels", 2)
     if isinstance(niveles, bool) or not isinstance(niveles, int) or not 2 <= niveles <= tope:
         raise SpecError(f"finish.dither.levels debe ser un entero entre 2 y {tope}, llegó {niveles!r}")
+    if modo == "bayer":
+        return _con_alfa(im, _bayer(im.convert("RGB") if color else ImageOps.grayscale(im), niveles)
+                         .convert("RGB"))
     pasos = [round(i * 255 / (niveles - 1)) for i in range(niveles)]
     tonos = [(r, g, b) for r in pasos for g in pasos for b in pasos] if color else [(v, v, v) for v in pasos]
     paleta = Image.new("P", (1, 1))
     paleta.putpalette([c for tono in tonos for c in tono])
     salida = im.convert("RGB").quantize(palette=paleta, dither=Image.Dither.FLOYDSTEINBERG)
     return _con_alfa(im, salida.convert("RGB"))
+
+
+def _matriz_bayer(lado: int = 8) -> list[list[int]]:
+    """Matriz de Bayer de `lado` x `lado` (potencia de 2), armada por
+    duplicación: cada paso reparte los umbrales para que vecinos cercanos
+    caigan lejos en el orden."""
+    matriz = [[0]]
+    while len(matriz) < lado:
+        matriz = ([[4 * v for v in fila] + [4 * v + 2 for v in fila] for fila in matriz]
+                  + [[4 * v + 3 for v in fila] + [4 * v + 1 for v in fila] for fila in matriz])
+    return matriz
+
+
+def _bayer(im: Image.Image, niveles: int) -> Image.Image:
+    """Tramado ordenado por canal: cada píxel sube al siguiente nivel si su
+    resto supera el umbral de su lugar en la matriz."""
+    matriz = _matriz_bayer()
+    lado = len(matriz)
+    celda = Image.new("F", (lado, lado))
+    celda.putdata([(v + 0.5) / (lado * lado) for fila in matriz for v in fila])
+    umbral = _embaldosar(celda, *im.size)
+    escala = 255.0 / (niveles - 1)
+    canales = [
+        ImageMath.lambda_eval(
+            lambda a: a["int"](a["v"] / escala + a["t"]) * escala, v=canal.convert("F"), t=umbral,
+        ).convert("L")
+        for canal in im.split()
+    ]
+    return Image.merge(im.mode, canales)
+
+
+def texto(im: Image.Image, spec) -> Image.Image:
+    spec = _objeto(spec, "ascii", "cell", {"cell", "chars", "color", "ink", "paper"})
+    alto = max(6, round(numero(spec.get("cell", 0.01), "finish.ascii.cell", 0.004, 0.2) * max(im.size)))
+    # Las letras son más altas que anchas; Big Shoulders es condensada.
+    ancho = max(3, round(alto * 0.55))
+    caracteres = spec.get("chars", _CARACTERES)
+    if not isinstance(caracteres, str) or not 2 <= len(caracteres) <= 64 or not caracteres.isprintable():
+        raise SpecError("finish.ascii.chars debe ser un texto de 2 a 64 caracteres visibles, "
+                        f"del más claro al más denso; llegó {caracteres!r}")
+    color = spec.get("color", False)
+    if not isinstance(color, bool):
+        raise SpecError(f"finish.ascii.color debe ser true o false, llegó {color!r}")
+    if color and "ink" in spec:
+        raise SpecError("finish.ascii con color pinta cada letra con su celda: sin ink")
+    tinta = colors.parse(spec.get("ink", _TINTA))
+    papel = colors.parse(spec.get("paper", _PAPEL))
+
+    base = im.convert("RGB")
+    columnas, filas = math.ceil(im.width / ancho), math.ceil(im.height / alto)
+    rejilla = base.resize((columnas, filas), Image.Resampling.BOX)
+    # Papel claro: la tinta es lo oscuro de la imagen. Papel oscuro, al revés.
+    claro = 0.299 * papel[0] + 0.587 * papel[1] + 0.114 * papel[2] >= 128
+    fuente = ImageFont.truetype(str(DEFAULT_FONTS["bold"]), alto)
+    glifos = []
+    for caracter in caracteres:
+        glifo = Image.new("L", (ancho, alto))
+        ImageDraw.Draw(glifo).text((ancho / 2, alto / 2), caracter, fill=255, font=fuente, anchor="mm")
+        glifos.append(glifo)
+
+    lienzo = (columnas * ancho, filas * alto)
+    mascara = Image.new("L", lienzo)
+    ultimo = len(caracteres) - 1
+    # Una letra ya dibujada por celda y `paste`: decenas de miles de
+    # llamadas a `text` costarían segundos.
+    for i, valor in enumerate(ImageOps.grayscale(rejilla).tobytes()):
+        indice = round((255 - valor if claro else valor) * ultimo / 255)
+        if indice:
+            mascara.paste(glifos[indice], ((i % columnas) * ancho, (i // columnas) * alto))
+    caja = (0, 0, *im.size)
+    letras = (rejilla.resize(lienzo, Image.Resampling.NEAREST).crop(caja) if color
+              else Image.new("RGB", im.size, tinta))
+    return _con_alfa(im, Image.composite(letras, Image.new("RGB", im.size, papel), mascara.crop(caja)))
 
 
 def semitono(im: Image.Image, spec) -> Image.Image:
@@ -191,17 +280,19 @@ def _puntos(tinta: Image.Image, umbral: Image.Image, angulo: float, celda: int) 
     return ImageChops.subtract(tinta, trama).point([0] + [255] * 255)
 
 
-def _embaldosar(tile: Image.Image, lado: int) -> Image.Image:
-    """Repite `tile` hasta cubrir un cuadrado de `lado`, duplicando en cada
-    paso: unas pocas copias en vez de una por celda."""
+def _embaldosar(tile: Image.Image, ancho: int, alto: int | None = None) -> Image.Image:
+    """Repite `tile` hasta cubrir `ancho` x `alto` (cuadrado si falta el
+    alto), duplicando en cada paso: unas pocas copias en vez de una por
+    celda."""
+    alto = alto or ancho
     lienzo = tile
-    while lienzo.width < lado or lienzo.height < lado:
-        doble = Image.new("L", (lienzo.width * 2, lienzo.height * 2))
+    while lienzo.width < ancho or lienzo.height < alto:
+        doble = Image.new(tile.mode, (lienzo.width * 2, lienzo.height * 2))
         for x in (0, lienzo.width):
             for y in (0, lienzo.height):
                 doble.paste(lienzo, (x, y))
         lienzo = doble
-    return lienzo.crop((0, 0, lado, lado))
+    return lienzo.crop((0, 0, ancho, alto))
 
 
 def _con_alfa(original: Image.Image, rgb: Image.Image) -> Image.Image:

@@ -291,9 +291,21 @@ export type FinishConfig = {
   tiltShift: { on: boolean; focus: number; band: number; blur: number }
   median: 0 | 3 | 5 | 7
   edges: number
-  dither: { on: boolean; levels: number; color: boolean }
+  dither: { on: boolean; levels: number; color: boolean; mode: 'floyd' | 'bayer' }
   halftone: HalftoneConfig
+  ascii: AsciiConfig
 }
+
+export type AsciiConfig = {
+  on: boolean
+  cell: number
+  chars: string
+  color: boolean
+  ink: string
+  paper: string
+}
+
+export const ASCII_CHARS = ' .:-=+*#%@'
 
 export type HalftoneShape = 'circle' | 'square' | 'diamond' | 'line'
 
@@ -322,11 +334,12 @@ export function defaultFinish(): FinishConfig {
     tiltShift: { on: false, focus: 0.5, band: 0.2, blur: 0.008 },
     median: 0,
     edges: 0,
-    dither: { on: false, levels: 2, color: false },
+    dither: { on: false, levels: 2, color: false, mode: 'floyd' },
     halftone: {
       on: false, mode: 'gray', shape: 'circle', cell: 0.008, angle: 45,
       ink: '#141210', paper: '#f2efe8',
     },
+    ascii: { on: false, cell: 0.01, chars: ASCII_CHARS, color: false, ink: '#141210', paper: '#f2efe8' },
   }
 }
 
@@ -346,7 +359,18 @@ export function toFinishDict(f: FinishConfig): Record<string, unknown> | undefin
   }
   if (f.median) out.median = f.median
   if (f.edges > 0) out.edges = f.edges
-  if (f.dither.on) out.dither = { levels: f.dither.levels, color: f.dither.color }
+  if (f.dither.on) {
+    out.dither = { levels: f.dither.levels, color: f.dither.color, mode: f.dither.mode }
+  }
+  if (f.ascii.on) {
+    const a = f.ascii
+    // Mientras se escribe el campo puede quedar con menos de dos letras, que
+    // el motor rechaza: se manda el juego de siempre hasta que haya dos.
+    const chars = a.chars.length >= 2 ? a.chars : ASCII_CHARS
+    out.ascii = a.color
+      ? { cell: a.cell, chars, color: true, paper: a.paper }
+      : { cell: a.cell, chars, ink: a.ink, paper: a.paper }
+  }
   if (f.halftone.on) {
     const h = f.halftone
     out.halftone = h.mode === 'cmyk'
@@ -761,12 +785,25 @@ function parseFinishDict(raw: unknown): FinishConfig {
   }
   if (raw.median === 3 || raw.median === 5 || raw.median === 7) f.median = raw.median
   if (typeof raw.edges === 'number') f.edges = raw.edges
-  if (typeof raw.dither === 'number') f.dither = { on: true, levels: raw.dither, color: false }
+  if (typeof raw.dither === 'number') f.dither = { ...f.dither, on: true, levels: raw.dither }
   if (esObjeto(raw.dither)) {
     f.dither = {
       on: true,
       levels: typeof raw.dither.levels === 'number' ? raw.dither.levels : f.dither.levels,
       color: raw.dither.color === true,
+      mode: raw.dither.mode === 'bayer' ? 'bayer' : 'floyd',
+    }
+  }
+  if (typeof raw.ascii === 'number') f.ascii = { ...f.ascii, on: true, cell: raw.ascii }
+  if (esObjeto(raw.ascii)) {
+    const a = raw.ascii
+    f.ascii = {
+      on: true,
+      cell: typeof a.cell === 'number' ? a.cell : f.ascii.cell,
+      chars: typeof a.chars === 'string' ? a.chars : f.ascii.chars,
+      color: a.color === true,
+      ink: typeof a.ink === 'string' ? a.ink : f.ascii.ink,
+      paper: typeof a.paper === 'string' ? a.paper : f.ascii.paper,
     }
   }
   if (typeof raw.halftone === 'number') f.halftone = { ...f.halftone, on: true, cell: raw.halftone }

@@ -111,6 +111,73 @@ class Tramado(unittest.TestCase):
                 aplicar(degradado(), {"dither": malo})
 
 
+class Bayer(unittest.TestCase):
+    def test_matriz_reparte_todos_los_umbrales(self):
+        from proun.ops.efectos import _matriz_bayer
+        matriz = _matriz_bayer(8)
+        self.assertEqual(sorted(v for fila in matriz for v in fila), list(range(64)))
+        self.assertEqual(_matriz_bayer(2), [[0, 2], [3, 1]])
+
+    def test_gris_plano_da_la_proporcion_exacta(self):
+        """Un gris de 25% en una trama ordenada pinta justo 16 de cada 64."""
+        im = Image.new("RGBA", (64, 64), (64, 64, 64, 255))
+        salida = aplicar(im, {"dither": {"mode": "bayer"}}).convert("L")
+        self.assertEqual(salida.histogram()[255], 64 * 64 * 16 // 64)
+
+    def test_se_repite_cada_ocho_pixeles(self):
+        im = Image.new("RGBA", (32, 32), (100, 100, 100, 255))
+        salida = aplicar(im, {"dither": {"mode": "bayer"}})
+        self.assertEqual(salida.crop((0, 0, 8, 8)).tobytes(), salida.crop((8, 16, 16, 24)).tobytes())
+
+    def test_color_y_niveles(self):
+        im = Image.new("RGBA", (40, 40), (200, 60, 30, 255))
+        colores = {c[1][:3] for c in aplicar(im, {"dither": {"mode": "bayer", "levels": 3,
+                                                               "color": True}}).getcolors()}
+        self.assertTrue(all(v in (0, 127, 128, 255) for c in colores for v in c))
+        self.assertGreater(len(colores), 1)
+
+    def test_modo_invalido(self):
+        with self.assertRaises(SpecError):
+            aplicar(degradado(), {"dither": {"mode": "atkinson"}})
+
+
+class Ascii(unittest.TestCase):
+    def test_solo_tinta_papel_y_bordes_suaves(self):
+        salida = aplicar(degradado(400, 200), {"ascii": {"cell": 0.05}})
+        tonos = {c[1][:3] for c in salida.getcolors(10000)}
+        self.assertIn((242, 239, 232), tonos)
+        self.assertIn((20, 18, 16), tonos)
+
+    def test_lo_oscuro_lleva_mas_tinta_en_papel_claro(self):
+        gris = aplicar(degradado(400, 200), {"ascii": {"cell": 0.05}}).convert("L")
+        def tinta(x0):
+            return sum(gris.crop((x0, 0, x0 + 80, 200)).histogram()[:128])
+        self.assertGreater(tinta(0), tinta(320))
+
+    def test_papel_oscuro_invierte(self):
+        gris = aplicar(degradado(400, 200), {"ascii": {"cell": 0.05, "paper": "#141210",
+                                                       "ink": "#f2efe8"}}).convert("L")
+        def tinta(x0):
+            return sum(gris.crop((x0, 0, x0 + 80, 200)).histogram()[128:])
+        self.assertGreater(tinta(320), tinta(0))
+
+    def test_blanco_con_espacio_queda_en_papel(self):
+        im = Image.new("RGBA", (100, 100), (255, 255, 255, 255))
+        salida = aplicar(im, {"ascii": {"cell": 0.1, "ink": "#000000", "paper": "#ffffff"}})
+        self.assertEqual(salida.getcolors(), [(10000, (255, 255, 255, 255))])
+
+    def test_color_toma_el_color_de_la_celda(self):
+        im = Image.new("RGBA", (100, 100), (200, 30, 30, 255))
+        salida = aplicar(im, {"ascii": {"cell": 0.2, "color": True, "paper": "#000000"}})
+        self.assertIn((200, 30, 30), {c[1][:3] for c in salida.getcolors(10000)})
+
+    def test_validacion(self):
+        for malo in ({"chars": "a"}, {"chars": "ab" + chr(10)}, {"cell": 0.3}, {"color": 1},
+                     {"color": True, "ink": "#000000"}, {"fuente": "x"}):
+            with self.assertRaises(SpecError, msg=malo):
+                aplicar(degradado(), {"ascii": malo})
+
+
 class Semitono(unittest.TestCase):
     def test_gris_solo_tinta_y_papel(self):
         salida = aplicar(degradado(), {"halftone": {"cell": 0.05, "ink": "#000000", "paper": "#ffffff"}})
