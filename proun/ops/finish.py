@@ -32,6 +32,7 @@ from . import stain as stain_op
 _KEYS = {"vignette", "grain", "blur", "contrast", "brightness", "saturation", "overlay", "stain",
          "shift", "tilt_shift", "median", "edges", "dither", "halftone", "ascii"}
 _STAIN_KEYS = {"amount", "scale", "octaves", "threshold", "color", "invert"}
+_OVERLAY_KEYS = {"color", "opacity", "mode"}
 
 
 def apply(im: Image.Image, main, spec=None, rng=None) -> Image.Image:
@@ -43,6 +44,8 @@ def apply(im: Image.Image, main, spec=None, rng=None) -> Image.Image:
     if unknown:
         raise SpecError(f"claves desconocidas en finish: {sorted(unknown)}")
 
+    # El orden de los efectos es parte del contrato compartido con Zootropo
+    # (`x-orden` en contrato/efectos.schema.json): si cambia aquí, cambia allá.
     # `composite` muta el lienzo que recibe, así que overlay y grain
     # ensuciarían la imagen de quien llama. Una copia por wallpaper no se nota
     # al lado de lo que cuesta comprimir el PNG.
@@ -73,6 +76,9 @@ def apply(im: Image.Image, main, spec=None, rng=None) -> Image.Image:
     if overlay:
         if not isinstance(overlay, dict):
             raise SpecError(f"finish.overlay debe ser un objeto, llegó {overlay!r}")
+        unknown = set(overlay) - _OVERLAY_KEYS
+        if unknown:
+            raise SpecError(f"claves desconocidas en finish.overlay: {sorted(unknown)}")
         raw = overlay.get("color", "auto")
         tone = colors.shade(main, 1.0) if raw == "auto" else colors.parse(raw)
         veil = Image.new("RGBA", im.size, tone + (255,))

@@ -87,7 +87,10 @@ def clouds(size: tuple[int, int], spec, rng) -> Image.Image:
     umbral = spec.get("threshold", 0)
     if umbral:
         mapa = mapa.point(_knee(_unit(umbral, "stain.threshold")))
-    if spec.get("invert", False):
+    invertir = spec.get("invert", False)
+    if not isinstance(invertir, bool):
+        raise SpecError(f"stain.invert debe ser true o false, llegó {invertir!r}")
+    if invertir:
         mapa = ImageChops.invert(mapa)
     return mapa
 

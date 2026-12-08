@@ -36,11 +36,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      # Lo mismo que la imagen publicada (con hashes), y aparte httpx para el
-      # TestClient de FastAPI: en la misma llamada, --require-hashes le
-      # pediría hash a httpx y a cada una de sus dependencias.
+      # Lo mismo que la imagen publicada (con hashes), y aparte lo que solo
+      # usan las pruebas: httpx para el TestClient de FastAPI y jsonschema
+      # para validar contrato/. En la misma llamada, --require-hashes les
+      # pediría hash a ellas y a cada una de sus dependencias.
       - run: pip install --require-hashes -r requirements-servidor.txt
-      - run: pip install httpx==0.28.1
+      - run: pip install httpx==0.28.1 jsonschema==4.26.0
       - run: python -m unittest discover -s tests
 
   verde:

@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:proun:contrato:efectos",
+  "x-version": "1.0.0",
+  "title": "finish",
+  "description": "Acabados y efectos de imagen sobre un raster RGBA. Todo es opcional; lo que no se declara, o se declara con 0, false o un objeto vacío, no se aplica. Se aplican en el orden de `x-orden`. Todos conservan el alfa de lo que reciben. Las distancias van en fracción del lado mayor de la imagen (salvo `blur`), para que una vista previa achicada se vea igual que el export.",
+  "x-orden": ["blur", "tilt_shift", "median", "edges", "brightness", "contrast", "saturation", "stain", "overlay", "vignette", "grain", "shift", "halftone", "dither", "ascii"],
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "blur": {
+      "description": "Desenfoque gaussiano. Radio en píxeles, no en fracción: es anterior a la regla de unidades y cambiarlo rompería specs guardadas.",
+      "type": "number", "minimum": 0, "maximum": 200
+    },
+    "tilt_shift": {
+      "description": "Efecto de maqueta: franja horizontal nítida y desenfoque creciente fuera de ella. Un número suelto es `blur`.",
+      "anyOf": [{"$ref": "#/$defs/tilt_shift/properties/blur"}, {"$ref": "#/$defs/tilt_shift"}]
+    },
+    "median": {
+      "description": "Filtro focal de mediana de NxN: aplana texturas sin borrar bordes.",
+      "type": "integer", "enum": [3, 5, 7]
+    },
+    "edges": {
+      "description": "Filtro focal de bordes: dibuja los contornos en oscuro encima, con esta fuerza.",
+      "type": "number", "minimum": 0, "maximum": 1
+    },
+    "brightness": {"description": "Multiplicador de brillo; 1 no cambia nada.", "type": "number", "minimum": 0, "maximum": 10},
+    "contrast": {"description": "Multiplicador de contraste; 1 no cambia nada.", "type": "number", "minimum": 0, "maximum": 10},
+    "saturation": {"description": "Multiplicador de saturación; 1 no cambia nada, 0 deja grises.", "type": "number", "minimum": 0, "maximum": 10},
+    "stain": {
+      "description": "Mancha la imagen entera mezclándola hacia un color con ruido de nubes. Necesita semilla. Un número suelto es `amount`.",
+      "anyOf": [{"$ref": "#/$defs/stain/properties/amount"}, {"$ref": "#/$defs/stain"}]
+    },
+    "overlay": {"description": "Veladura: un color plano encima con un modo de fusión.", "$ref": "#/$defs/overlay"},
+    "vignette": {"description": "Oscurece las orillas hacia negro, con esta fuerza.", "type": "number", "minimum": 0, "maximum": 1},
+    "grain": {"description": "Ruido en modo overlay alrededor del gris medio, con esta fuerza. Necesita semilla.", "type": "number", "minimum": 0, "maximum": 1},
+    "shift": {
+      "description": "Desfase de canales (aberración cromática): el rojo se mueve hacia `angle`, el azul al revés y el verde se queda. No da la vuelta por el borde. Un número suelto es `amount`.",
+      "anyOf": [{"$ref": "#/$defs/shift/properties/amount"}, {"$ref": "#/$defs/shift"}]
+    },
+    "halftone": {
+      "description": "Semitono de imprenta. Un número suelto es `cell`.",
+      "anyOf": [{"$ref": "#/$defs/halftone/properties/cell"}, {"$ref": "#/$defs/halftone"}]
+    },
+    "dither": {
+      "description": "Tramado a pocos niveles. Un número suelto es `levels`.",
+      "anyOf": [{"$ref": "#/$defs/dither/properties/levels"}, {"$ref": "#/$defs/dither"}]
+    },
+    "ascii": {
+      "description": "La imagen como texto: una letra por celda, más densa donde hay más tinta. Un número suelto es `cell`.",
+      "anyOf": [{"$ref": "#/$defs/ascii/properties/cell"}, {"$ref": "#/$defs/ascii"}]
+    }
+  },
+  "$defs": {
+    "color": {
+      "description": "Hexadecimal de 3 o 6 dígitos (con o sin #) o tres enteros de 0 a 255.",
+      "anyOf": [
+        {"type": "string", "pattern": "^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"},
+        {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3}
+      ]
+    },
+    "tilt_shift": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "focus": {"description": "Centro de la franja nítida: 0 arriba, 1 abajo.", "type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
+        "band": {"description": "Alto de la franja nítida, en fracción del alto. La nitidez se pierde en lineal a lo largo de un cuarto del alto a partir de su borde.", "type": "number", "minimum": 0, "maximum": 1, "default": 0.2},
+        "blur": {"description": "Radio del desenfoque máximo, fracción del lado mayor.", "type": "number", "minimum": 0, "maximum": 0.03, "default": 0.008}
+      }
+    },
+    "stain": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "amount": {"description": "Cuánto se mezcla hacia el color donde la nube es máxima.", "type": "number", "minimum": 0, "maximum": 1, "default": 0.3},
+        "scale": {"description": "Tamaño de las nubes, fracción del lado mayor.", "type": "number", "exclusiveMinimum": 0, "maximum": 4, "default": 0.4},
+        "octaves": {"description": "Capas de ruido sumadas; cada una con el doble de detalle y la mitad de peso.", "type": "integer", "minimum": 1, "maximum": 6, "default": 3},
+        "threshold": {"description": "Recorta lo tenue de la nube: manchas con orilla más definida.", "type": "number", "minimum": 0, "maximum": 1, "default": 0},
+        "color": {"description": "\"auto\" es un tono derivado del color principal de quien llama.", "anyOf": [{"const": "auto"}, {"$ref": "#/$defs/color"}], "default": "auto"},
+        "invert": {"description": "Invierte la nube.", "type": "boolean", "default": false}
+      }
+    },
+    "overlay": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "color": {"description": "\"auto\" es el color principal de quien llama.", "anyOf": [{"const": "auto"}, {"$ref": "#/$defs/color"}], "default": "auto"},
+        "opacity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.15},
+        "mode": {"enum": ["normal", "multiply", "screen", "overlay", "soft_light", "hard_light", "add", "subtract", "difference", "lighter", "darker"], "default": "soft_light"}
+      }
+    },
+    "shift": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "amount": {"description": "Distancia del desfase, fracción del lado mayor.", "type": "number", "minimum": 0, "maximum": 0.05, "default": 0.004},
+        "angle": {"description": "Grados; 0 a la derecha, 90 hacia abajo.", "type": "number", "minimum": -360, "maximum": 360, "default": 0}
+      }
+    },
+    "halftone": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "cell": {"description": "Lado de la celda de la trama, fracción del lado mayor. Con celdas grandes se vuelve una cuadrícula de figuras.", "type": "number", "minimum": 0.002, "maximum": 0.1, "default": 0.008},
+        "angle": {"description": "Giro de la trama en grados. En \"gray\" es el ángulo de la única plancha (45 por defecto); en \"cmyk\" se suma a los de cada plancha (c 15, m 75, y 0, k 45) y vale 0 por defecto.", "type": "number", "minimum": -360, "maximum": 360, "default": 45},
+        "mode": {"description": "\"gray\": una tinta sobre papel. \"cmyk\": cuatro planchas con negro real (K es 255 menos el canal más brillante), impresas con sus tintas de proceso.", "enum": ["gray", "cmyk"], "default": "gray"},
+        "shape": {"description": "Forma del punto. El área tintada de cada celda es proporcional a la tinta.", "enum": ["circle", "square", "diamond", "line"], "default": "circle"},
+        "ink": {"$ref": "#/$defs/color", "default": "#141210"},
+        "paper": {"$ref": "#/$defs/color", "default": "#f2efe8"}
+      },
+      "if": {"properties": {"mode": {"const": "cmyk"}}, "required": ["mode"]},
+      "then": {"properties": {"ink": false, "paper": false}}
+    },
+    "dither": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "levels": {"description": "Niveles de gris, o niveles por canal con `color` (ahí el tope es 6).", "type": "integer", "minimum": 2, "maximum": 16, "default": 2},
+        "color": {"type": "boolean", "default": false},
+        "mode": {"description": "\"floyd\": difusión de error de Floyd-Steinberg. \"bayer\": trama ordenada con una matriz de Bayer de 8x8 repetida.", "enum": ["floyd", "bayer"], "default": "floyd"}
+      },
+      "if": {"properties": {"color": {"const": true}}, "required": ["color"]},
+      "then": {"properties": {"levels": {"maximum": 6}}}
+    },
+    "ascii": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "cell": {"description": "Alto de la celda (y de la letra), fracción del lado mayor. El ancho es 0.55 del alto.", "type": "number", "minimum": 0.004, "maximum": 0.2, "default": 0.01},
+        "chars": {"description": "Caracteres del más claro al más denso.", "type": "string", "minLength": 2, "maxLength": 64, "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}, "default": " .:-=+*#%@"},
+        "color": {"description": "Cada letra toma el color medio de su celda.", "type": "boolean", "default": false},
+        "ink": {"$ref": "#/$defs/color", "default": "#141210"},
+        "paper": {"description": "Con papel claro la tinta es lo oscuro de la imagen; con papel oscuro, lo claro (luminancia ITU-R 601 de 128 en adelante es claro).", "$ref": "#/$defs/color", "default": "#f2efe8"}
+      },
+      "if": {"properties": {"color": {"const": true}}, "required": ["color"]},
+      "then": {"properties": {"ink": false}}
+    }
+  }
+}
