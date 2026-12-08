@@ -284,6 +284,27 @@ export type FinishConfig = {
   saturation: number
   overlay: OverlayConfig
   stainAmount: number
+  // Efectos de proun/ops/efectos.py. Las distancias (shift, blur del
+  // tilt-shift, cell) son fracción del lado mayor, como en el motor.
+  shift: number
+  shiftAngle: number
+  tiltShift: { on: boolean; focus: number; band: number; blur: number }
+  median: 0 | 3 | 5 | 7
+  edges: number
+  dither: { on: boolean; levels: number; color: boolean }
+  halftone: HalftoneConfig
+}
+
+export type HalftoneShape = 'circle' | 'square' | 'diamond' | 'line'
+
+export type HalftoneConfig = {
+  on: boolean
+  mode: 'gray' | 'cmyk'
+  shape: HalftoneShape
+  cell: number
+  angle: number
+  ink: string
+  paper: string
 }
 
 export function defaultFinish(): FinishConfig {
@@ -296,10 +317,20 @@ export function defaultFinish(): FinishConfig {
     saturation: 1,
     overlay: { on: false, color: '#d94f3d', opacity: 0.15, mode: 'soft_light' },
     stainAmount: 0,
+    shift: 0,
+    shiftAngle: 0,
+    tiltShift: { on: false, focus: 0.5, band: 0.2, blur: 0.008 },
+    median: 0,
+    edges: 0,
+    dither: { on: false, levels: 2, color: false },
+    halftone: {
+      on: false, mode: 'gray', shape: 'circle', cell: 0.008, angle: 45,
+      ink: '#141210', paper: '#f2efe8',
+    },
   }
 }
 
-function toFinishDict(f: FinishConfig): Record<string, unknown> | undefined {
+export function toFinishDict(f: FinishConfig): Record<string, unknown> | undefined {
   const out: Record<string, unknown> = {}
   if (f.vignette > 0) out.vignette = f.vignette
   if (f.grain > 0) out.grain = f.grain
@@ -309,6 +340,19 @@ function toFinishDict(f: FinishConfig): Record<string, unknown> | undefined {
   if (f.saturation !== 1) out.saturation = f.saturation
   if (f.overlay.on) out.overlay = { color: f.overlay.color, opacity: f.overlay.opacity, mode: f.overlay.mode }
   if (f.stainAmount > 0) out.stain = { amount: f.stainAmount }
+  if (f.shift > 0) out.shift = { amount: f.shift, angle: f.shiftAngle }
+  if (f.tiltShift.on) {
+    out.tilt_shift = { focus: f.tiltShift.focus, band: f.tiltShift.band, blur: f.tiltShift.blur }
+  }
+  if (f.median) out.median = f.median
+  if (f.edges > 0) out.edges = f.edges
+  if (f.dither.on) out.dither = { levels: f.dither.levels, color: f.dither.color }
+  if (f.halftone.on) {
+    const h = f.halftone
+    out.halftone = h.mode === 'cmyk'
+      ? { mode: h.mode, shape: h.shape, cell: h.cell, angle: h.angle }
+      : { mode: h.mode, shape: h.shape, cell: h.cell, angle: h.angle, ink: h.ink, paper: h.paper }
+  }
   return Object.keys(out).length > 0 ? out : undefined
 }
 
@@ -524,9 +568,12 @@ export type RecolorParams = {
   flipH?: boolean
   flipV?: boolean
   resolution?: string | null
+  finish?: FinishConfig
 }
 
-function recolorBody(p: RecolorParams) {
+// Lo que comparten preview, export y export-all de la pestaña recolorear:
+// geometría y acabado (api/schemas.py::RecolorGeometry).
+function geometriaBody(p: RecolorAllParams): Record<string, unknown> {
   const geometria: Record<string, unknown> = {
     path: p.path,
     angle: p.angle ?? 0,
@@ -534,6 +581,13 @@ function recolorBody(p: RecolorParams) {
     flip_v: p.flipV ?? false,
   }
   if (p.resolution) geometria.resolution = p.resolution
+  const finish = p.finish ? toFinishDict(p.finish) : undefined
+  if (finish) geometria.finish = finish
+  return geometria
+}
+
+function recolorBody(p: RecolorParams) {
+  const geometria = geometriaBody(p)
   if (p.mode === 'kmeans' && p.kmeans) {
     const { colors, smooth, name } = p.kmeans
     return { ...geometria, mode: 'kmeans', colors, smooth, ...(name ? { name } : {}) }
@@ -577,6 +631,7 @@ export type RecolorAllParams = {
   flipH?: boolean
   flipV?: boolean
   resolution?: string | null
+  finish?: FinishConfig
 }
 
 export async function recolorExportAll(
@@ -585,13 +640,7 @@ export async function recolorExportAll(
   const res = await fetch('/api/recolor/export-all', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      path: params.path,
-      angle: params.angle ?? 0,
-      flip_h: params.flipH ?? false,
-      flip_v: params.flipV ?? false,
-      ...(params.resolution ? { resolution: params.resolution } : {}),
-    }),
+    body: JSON.stringify(geometriaBody(params)),
   })
   if (!res.ok) throw new Error(await readError(res))
   return res.json()
@@ -695,6 +744,47 @@ function parseFinishDict(raw: unknown): FinishConfig {
     }
   }
   if (esObjeto(raw.stain) && typeof raw.stain.amount === 'number') f.stainAmount = raw.stain.amount
+  if (typeof raw.shift === 'number') f.shift = raw.shift
+  if (esObjeto(raw.shift)) {
+    if (typeof raw.shift.amount === 'number') f.shift = raw.shift.amount
+    if (typeof raw.shift.angle === 'number') f.shiftAngle = raw.shift.angle
+  }
+  if (typeof raw.tilt_shift === 'number') f.tiltShift = { ...f.tiltShift, on: true, blur: raw.tilt_shift }
+  if (esObjeto(raw.tilt_shift)) {
+    const t = raw.tilt_shift
+    f.tiltShift = {
+      on: true,
+      focus: typeof t.focus === 'number' ? t.focus : f.tiltShift.focus,
+      band: typeof t.band === 'number' ? t.band : f.tiltShift.band,
+      blur: typeof t.blur === 'number' ? t.blur : f.tiltShift.blur,
+    }
+  }
+  if (raw.median === 3 || raw.median === 5 || raw.median === 7) f.median = raw.median
+  if (typeof raw.edges === 'number') f.edges = raw.edges
+  if (typeof raw.dither === 'number') f.dither = { on: true, levels: raw.dither, color: false }
+  if (esObjeto(raw.dither)) {
+    f.dither = {
+      on: true,
+      levels: typeof raw.dither.levels === 'number' ? raw.dither.levels : f.dither.levels,
+      color: raw.dither.color === true,
+    }
+  }
+  if (typeof raw.halftone === 'number') f.halftone = { ...f.halftone, on: true, cell: raw.halftone }
+  if (esObjeto(raw.halftone)) {
+    const h = raw.halftone
+    const formas: HalftoneShape[] = ['circle', 'square', 'diamond', 'line']
+    f.halftone = {
+      on: true,
+      mode: h.mode === 'cmyk' ? 'cmyk' : 'gray',
+      shape: formas.find((forma) => forma === h.shape) ?? 'circle',
+      cell: typeof h.cell === 'number' ? h.cell : f.halftone.cell,
+      // El motor gira la trama gris 45 por defecto y la de cmyk 0 (encima
+      // de los ángulos de cada tinta).
+      angle: typeof h.angle === 'number' ? h.angle : h.mode === 'cmyk' ? 0 : 45,
+      ink: typeof h.ink === 'string' ? h.ink : f.halftone.ink,
+      paper: typeof h.paper === 'string' ? h.paper : f.halftone.paper,
+    }
+  }
   return f
 }
 

@@ -9,6 +9,7 @@ rotar/voltear y encajar en otra resolución antes de recolorear (comparten
 from __future__ import annotations
 
 import io
+import random
 from pathlib import Path
 
 from fastapi import APIRouter
@@ -18,6 +19,7 @@ from PIL import Image
 import recolorear
 from proun import loading
 from proun.errors import SpecError
+from proun.ops import finish as finish_op
 from proun.ops import resize as resize_op
 from proun.ops import rotate
 from proun.ops.recolor import COLORMAPS
@@ -27,6 +29,11 @@ from .routes_render import _slug, dimensiones
 from .schemas import RecolorAllRequest, RecolorGeometry, RecolorRequest
 
 router = APIRouter()
+
+# Nombre de cada efecto en el sufijo del archivo; el resto del acabado
+# (viñeta, grano...) cuenta junto como "acabado".
+_EFECTOS = {"shift": "desfase", "tilt_shift": "tiltshift", "median": "mediana",
+            "edges": "bordes", "dither": "tramado", "halftone": "semitono"}
 
 
 def _flip_mode(flip_h: bool, flip_v: bool) -> str:
@@ -53,11 +60,25 @@ def _preparar(body: RecolorGeometry, ruta: str) -> Image.Image:
     return imagen
 
 
+def _acabar(body: RecolorGeometry, imagen: Image.Image) -> Image.Image:
+    """Aplica `finish` después de recolorear. Semilla fija: el grano tiene
+    que salir igual en la vista previa y en el export."""
+    return finish_op.apply(imagen, recolorear._SIN_USAR, body.finish, random.Random(0))
+
+
+def _sufijo_acabado(body: RecolorGeometry) -> str:
+    if not body.finish:
+        return ""
+    nombres = sorted({_EFECTOS.get(clave, "acabado") for clave in body.finish})
+    return "_" + "_".join(nombres)
+
+
 def _repintar(body: RecolorRequest) -> Image.Image:
     ruta = resolve_sources_path(body.path)
     imagen = _preparar(body, ruta)
-    return recolorear.recolorear(imagen, mode=body.mode, name=body.name, stops=body.stops,
-                                 colors=body.colors, smooth=body.smooth, channels=body.channels)
+    return _acabar(body, recolorear.recolorear(
+        imagen, mode=body.mode, name=body.name, stops=body.stops,
+        colors=body.colors, smooth=body.smooth, channels=body.channels))
 
 
 @router.post("/recolor/preview")
@@ -75,7 +96,8 @@ def export(body: RecolorRequest) -> Response:
     revisar_cuota(origen)
     # Saneado: en duotone/tint/screen/hue el sufijo lleva `name` tal cual
     # llegó, y no debe poder elegir un nombre arbitrario en la carpeta.
-    sufijo = _slug(recolorear.sufijo(body.mode, body.name, body.stops, body.colors))
+    sufijo = _slug(recolorear.sufijo(body.mode, body.name, body.stops, body.colors)
+                   + _sufijo_acabado(body))
     destino = origen.with_stem(f"{origen.stem}_{sufijo}")
     imagen.convert("RGB").save(destino)
     return Response(
@@ -96,15 +118,13 @@ def export_all(body: RecolorAllRequest) -> dict:
     origen = Path(ruta)
 
     guardadas = []
-    for nombre in COLORMAPS:
-        salida = recolorear.recolorear(imagen, mode="colormap", name=nombre)
-        destino = origen.with_stem(f"{origen.stem}_{nombre}")
+    extra = _sufijo_acabado(body)
+    variantes = [(nombre, {"mode": "colormap", "name": nombre}) for nombre in COLORMAPS]
+    variantes.append(("invertido", {"mode": "invert"}))
+    for sufijo, ajustes in variantes:
+        salida = _acabar(body, recolorear.recolorear(imagen, **ajustes))
+        destino = origen.with_stem(f"{origen.stem}_{sufijo}{extra}")
         salida.convert("RGB").save(destino)
         guardadas.append(str(destino))
-
-    salida = recolorear.recolorear(imagen, mode="invert")
-    destino = origen.with_stem(f"{origen.stem}_invertido")
-    salida.convert("RGB").save(destino)
-    guardadas.append(str(destino))
 
     return {"folder": str(origen.parent), "paths": guardadas}

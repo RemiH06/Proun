@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  defaultFinish,
   fetchOptions,
   recolorExport,
   recolorExportAll,
   recolorPreview,
   RESOLUTIONS,
   type ChannelGains,
+  type FinishConfig,
   type KMeansParams,
   type Options,
   type RecolorMode,
 } from '../api/client'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { FinishControls } from './FinishControls'
 import { PreviewPane } from './PreviewPane'
 import { WallpaperPicker } from './WallpaperPicker'
 
@@ -61,6 +64,7 @@ export function RecolorView() {
   const [flipH, setFlipH] = useState(false)
   const [flipV, setFlipV] = useState(false)
   const [resolution, setResolution] = useState('')
+  const [finish, setFinish] = useState<FinishConfig>(defaultFinish)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -78,10 +82,14 @@ export function RecolorView() {
       })
   }, [])
 
-  const debounced = useDebouncedValue(
-    { selected, mode, name, kmeans, channels, angle, flipH, flipV, resolution },
-    300,
+  // Memo: un objeto nuevo en cada render reiniciaba el debounce con cada
+  // respuesta (setLoading vuelve a renderizar), y la vista previa se pedía
+  // sin parar aunque nada cambiara.
+  const params = useMemo(
+    () => ({ selected, mode, name, kmeans, channels, angle, flipH, flipV, resolution, finish }),
+    [selected, mode, name, kmeans, channels, angle, flipH, flipV, resolution, finish],
   )
+  const debounced = useDebouncedValue(params, 300)
 
   useEffect(() => {
     if (!debounced.selected) {
@@ -101,6 +109,7 @@ export function RecolorView() {
       flipH: debounced.flipH,
       flipV: debounced.flipV,
       resolution: debounced.resolution || null,
+      finish: debounced.finish,
     })
       .then((blob) => {
         if (!vigente) return
@@ -129,7 +138,7 @@ export function RecolorView() {
     try {
       const { path } = await recolorExport({
         path: selected, mode, name, kmeans, channels, angle, flipH, flipV,
-        resolution: resolution || null,
+        resolution: resolution || null, finish,
       })
       setStatus(path ? `guardado en ${path}` : 'exportado')
     } catch (e) {
@@ -145,7 +154,7 @@ export function RecolorView() {
     setStatus(null)
     try {
       const { folder, paths } = await recolorExportAll({
-        path: selected, angle, flipH, flipV, resolution: resolution || null,
+        path: selected, angle, flipH, flipV, resolution: resolution || null, finish,
       })
       setStatus(`guardadas ${paths.length} variantes en ${folder}`)
     } catch (e) {
@@ -387,6 +396,12 @@ export function RecolorView() {
               ))}
             </select>
           </div>
+        </section>
+
+        <section className="panel">
+          <h2>Efectos</h2>
+          <p className="muted">van después de la escala de color, como en el editor</p>
+          <FinishControls finish={finish} onUpdate={(patch) => setFinish({ ...finish, ...patch })} />
         </section>
 
         <section className="panel">

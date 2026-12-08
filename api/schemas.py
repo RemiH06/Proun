@@ -87,6 +87,9 @@ class RecolorGeometry(BaseModel):
     flip_h: bool = False
     flip_v: bool = False
     resolution: str | None = None
+    # Acabado (`proun.ops.finish`, efectos incluidos) aplicado después de
+    # recolorear, igual que en el editor.
+    finish: dict | None = None
 
 
 class RecolorRequest(RecolorGeometry):

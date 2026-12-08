@@ -319,21 +319,7 @@ def _cmyk(base: Image.Image, ajustes) -> Image.Image:
     Con ganancias en 1 y desplazamientos en 0 la vuelta es exacta: cada
     canal se reconstruye como (255 - tinta) * (255 - K) / 255.
     """
-    r, g, b = base.split()
-    brillo = ImageChops.lighter(ImageChops.lighter(r, g), b)
-
-    def tinta(canal):
-        # Donde brillo es 0 la división da 0 en ImageMath, y ahí la tinta no
-        # importa: K ya está en 255 y el píxel sale negro igual.
-        return ImageMath.lambda_eval(
-            lambda a: (a["brillo"] - a["canal"]) * 255.0 / a["brillo"],
-            brillo=brillo.convert("F"), canal=canal.convert("F"),
-        )
-
-    planchas = {
-        "c": tinta(r), "m": tinta(g), "y": tinta(b),
-        "k": ImageMath.lambda_eval(lambda a: 255.0 - a["brillo"], brillo=brillo.convert("F")),
-    }
+    planchas = separar(base)
     for name, (gain, offset) in ajustes.items():
         planchas[name] = ImageMath.lambda_eval(
             lambda a: a["min"](a["max"](a["p"] * gain + offset, 0.0), 255.0), p=planchas[name],
@@ -347,6 +333,27 @@ def _cmyk(base: Image.Image, ajustes) -> Image.Image:
         ).convert("L")
 
     return Image.merge("RGB", tuple(canal(planchas[t]) for t in "cmy"))
+
+
+def separar(base: Image.Image) -> dict[str, Image.Image]:
+    """Las cuatro planchas c, m, y, k (modo "F", 0 sin tinta, 255 tinta
+    plena) de una imagen RGB, ver `_cmyk`. También las usa el semitono de
+    `finish` para tramar cada tinta con su propio ángulo."""
+    r, g, b = base.split()
+    brillo = ImageChops.lighter(ImageChops.lighter(r, g), b)
+
+    def tinta(canal):
+        # Donde brillo es 0 la división da 0 en ImageMath, y ahí la tinta no
+        # importa: K ya está en 255 y el píxel sale negro igual.
+        return ImageMath.lambda_eval(
+            lambda a: (a["brillo"] - a["canal"]) * 255.0 / a["brillo"],
+            brillo=brillo.convert("F"), canal=canal.convert("F"),
+        )
+
+    return {
+        "c": tinta(r), "m": tinta(g), "y": tinta(b),
+        "k": ImageMath.lambda_eval(lambda a: 255.0 - a["brillo"], brillo=brillo.convert("F")),
+    }
 
 
 def _entero(value, name, low, high) -> int:

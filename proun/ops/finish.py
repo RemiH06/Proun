@@ -11,6 +11,11 @@ mecanismo que `background.stain` (mezclar hacia un color con ruido de nubes en
 vez de comer alfa). La diferencia es el momento: `background.stain` mancha
 solo el papel, antes de que se apilen las capas; este corre al final, así que
 lo que queda manchado es el resultado completo, no lo que hay debajo.
+
+Los efectos de `efectos.py` (shift, tilt_shift, median, edges, dither,
+halftone) también son claves de `finish`; ver su docstring. Los focales van
+justo después del desenfoque, y el desfase, el semitono y el tramado al
+final, porque son lo último que le pasaría a una impresión.
 """
 
 from __future__ import annotations
@@ -20,9 +25,11 @@ from PIL import Image, ImageEnhance, ImageFilter
 from .. import colors
 from ..errors import SpecError
 from .blend import composite
+from . import efectos
 from . import stain as stain_op
 
-_KEYS = {"vignette", "grain", "blur", "contrast", "brightness", "saturation", "overlay", "stain"}
+_KEYS = {"vignette", "grain", "blur", "contrast", "brightness", "saturation", "overlay", "stain",
+         "shift", "tilt_shift", "median", "edges", "dither", "halftone"}
 _STAIN_KEYS = {"amount", "scale", "octaves", "threshold", "color", "invert"}
 
 
@@ -43,6 +50,11 @@ def apply(im: Image.Image, main, spec=None, rng=None) -> Image.Image:
     blur = spec.get("blur")
     if blur:
         im = im.filter(ImageFilter.GaussianBlur(_number(blur, "finish.blur", 0, 200)))
+
+    for key, efecto in (("tilt_shift", efectos.tilt_shift), ("median", efectos.mediana),
+                        ("edges", efectos.bordes)):
+        if spec.get(key):
+            im = efecto(im, spec[key])
 
     for key, enhancer in (
         ("brightness", ImageEnhance.Brightness),
@@ -79,6 +91,11 @@ def apply(im: Image.Image, main, spec=None, rng=None) -> Image.Image:
     if grain:
         im = composite(im, _noise(im.size, _number(grain, "finish.grain", 0, 1), rng),
                        (0, 0), mode="overlay", opacity=_number(grain, "finish.grain", 0, 1))
+
+    for key, efecto in (("shift", efectos.desfase), ("halftone", efectos.semitono),
+                        ("dither", efectos.tramado)):
+        if spec.get(key):
+            im = efecto(im, spec[key])
 
     return im
 
@@ -134,7 +151,4 @@ def _noise(size, amount: float, rng) -> Image.Image:
     ).convert("RGBA")
 
 
-def _number(value, name, low, high) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
-        raise SpecError(f"{name} debe estar entre {low} y {high}, llegó {value!r}")
-    return float(value)
+_number = efectos.numero

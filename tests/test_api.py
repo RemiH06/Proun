@@ -1170,6 +1170,45 @@ class Recolor(unittest.TestCase):
         })
         self.assertEqual(resp.status_code, 400)
 
+    def test_efectos_despues_de_recolorear(self):
+        """El semitono va después del colormap: sin tinta ni papel propios,
+        la vista previa queda en los dos colores del semitono, no en inferno."""
+        resp = client.post("/api/recolor/preview", json={
+            "path": str(WALLPAPER), "finish": {"halftone": {"cell": 0.05}},
+        })
+        self.assertEqual(resp.status_code, 200)
+        colores = Image.open(io.BytesIO(resp.content)).convert("RGB").getcolors()
+        self.assertEqual({c for _, c in colores}, {(20, 18, 16), (242, 239, 232)})
+
+    def test_efecto_invalido_da_400(self):
+        resp = client.post("/api/recolor/preview", json={
+            "path": str(WALLPAPER), "finish": {"median": 4},
+        })
+        self.assertEqual(resp.status_code, 400)
+
+    def test_export_con_efectos_lleva_su_sufijo(self):
+        origen = RAIZ / "trama.png"
+        Image.linear_gradient("L").resize((32, 32)).convert("RGB").save(origen)
+        resp = client.post("/api/recolor/export", json={
+            "path": str(origen), "finish": {"dither": 2, "shift": 0.01, "vignette": 0.2},
+        })
+        self.assertEqual(resp.status_code, 200)
+        destino = Path(resp.headers["x-export-path"])
+        self.assertEqual(destino, origen.with_stem("trama_inferno_acabado_desfase_tramado"))
+
+    def test_export_all_aplica_los_efectos_a_cada_variante(self):
+        origen = RAIZ / "todas_trama.png"
+        Image.linear_gradient("L").resize((32, 32)).convert("RGB").save(origen)
+        resp = client.post("/api/recolor/export-all", json={
+            "path": str(origen), "finish": {"dither": 2},
+        })
+        self.assertEqual(resp.status_code, 200)
+        rutas = [Path(r) for r in resp.json()["paths"]]
+        self.assertIn(origen.with_stem("todas_trama_invertido_tramado"), rutas)
+        with Image.open(origen.with_stem("todas_trama_inferno_tramado")) as im:
+            self.assertEqual({c for _, c in im.convert("RGB").getcolors()},
+                             {(0, 0, 0), (255, 255, 255)})
+
     def test_preview_mode_none_no_recolorea(self):
         # Sin escala de color: el resultado tiene que ser igual al original
         # (más allá de rotar/redimensionar, que acá no se pide).
