@@ -130,7 +130,7 @@ export function PreviewStage({
           {imageUrl ? (
             <img src={imageUrl} alt="vista previa del collage" draggable={false} />
           ) : (
-            !loading && !error && <p className="muted stage-vacio">elige una carpeta con imágenes para empezar</p>
+            !loading && !error && <p className="muted stage-vacio">sube o elige imágenes para empezar</p>
           )}
           {marco && (
             <div

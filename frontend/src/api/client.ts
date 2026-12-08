@@ -423,6 +423,31 @@ export async function subirImagen(archivo: File, album = ''): Promise<SourceImag
   return { path: datos.path, name: datos.name }
 }
 
+// Igual que `api/routes_render.py::_slug`: el álbum que se ve en el GUI es
+// la carpeta que el servidor va a crear al subir.
+export function slug(nombre: string): string {
+  return nombre
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60)
+}
+
+export type Albumes = { albumes: { nombre: string; imagenes: number }[]; sueltas: number }
+
+export async function listAlbumes(): Promise<Albumes> {
+  const res = await fetch('/api/albumes')
+  if (!res.ok) throw new Error(await readError(res))
+  return res.json()
+}
+
+// `donde`: 'imagenes' (lo subido) o 'wallpapers' (lo exportado).
+export async function borrarArchivo(donde: 'imagenes' | 'wallpapers', path: string): Promise<void> {
+  const res = await fetch(`/api/${donde}?path=${encodeURIComponent(path)}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(await readError(res))
+}
+
 export type Cuota = { usado: number; tope: number | null }
 
 export async function fetchCuota(): Promise<Cuota> {

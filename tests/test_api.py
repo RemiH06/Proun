@@ -629,6 +629,87 @@ class Subida(unittest.TestCase):
         self.assertGreater(datos["usado"], 0)
 
 
+class AlbumesYBorrado(unittest.TestCase):
+    """GET /api/albumes, DELETE /api/imagenes y DELETE /api/wallpapers
+    (api/routes_imagenes.py)."""
+
+    def setUp(self):
+        for sub in ("imagenes", "wallpapers"):
+            shutil.rmtree(RAIZ / sub, ignore_errors=True)
+            (RAIZ / sub).mkdir()
+
+    def imagen(self, ruta, color=(0, 0, 0)):
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (8, 8), color).save(ruta)
+        return ruta
+
+    def test_lista_albumes_y_sueltas(self):
+        self.imagen(RAIZ / "imagenes" / "suelta.png")
+        self.imagen(RAIZ / "imagenes" / "museos" / "a.png")
+        self.imagen(RAIZ / "imagenes" / "museos" / "b.png")
+        (RAIZ / "imagenes" / "notas.txt").write_text("no cuenta")
+        datos = client.get("/api/albumes").json()
+        self.assertEqual(datos, {"albumes": [{"nombre": "museos", "imagenes": 2}], "sueltas": 1})
+
+    def test_borrar_imagen_y_album_vacio(self):
+        a = self.imagen(RAIZ / "imagenes" / "museos" / "a.png")
+        b = self.imagen(RAIZ / "imagenes" / "museos" / "b.png")
+        self.assertEqual(client.delete("/api/imagenes", params={"path": str(a)}).status_code, 200)
+        self.assertFalse(a.exists())
+        self.assertTrue(b.parent.is_dir())
+        client.delete("/api/imagenes", params={"path": str(b)})
+        self.assertFalse(b.parent.exists())
+        self.assertTrue((RAIZ / "imagenes").is_dir())
+
+    def test_borrar_lo_que_ya_no_existe_da_404(self):
+        resp = client.delete("/api/imagenes", params={"path": str(RAIZ / "imagenes" / "nada.png")})
+        self.assertEqual(resp.status_code, 404)
+
+    def test_cada_ruta_borra_solo_en_su_carpeta(self):
+        wallpaper = self.imagen(RAIZ / "wallpapers" / "w.png")
+        imagen = self.imagen(RAIZ / "imagenes" / "i.png")
+        json_ = RAIZ / "wallpapers" / "w.json"
+        json_.write_text("{}")
+        casos = {
+            "wallpaper por imagenes": ("/api/imagenes", wallpaper),
+            "imagen por wallpapers": ("/api/wallpapers", imagen),
+            "json": ("/api/wallpapers", json_),
+            "carpeta": ("/api/imagenes", RAIZ / "imagenes"),
+            "fuera de la carpeta del usuario": ("/api/imagenes", ARCHIVOS[0]),
+        }
+        for caso, (ruta, archivo) in casos.items():
+            self.assertEqual(client.delete(ruta, params={"path": str(archivo)}).status_code, 400, caso)
+        for archivo in (wallpaper, imagen, json_, ARCHIVOS[0]):
+            self.assertTrue(archivo.exists())
+
+    def test_borrar_no_deja_la_imagen_vieja_en_cache(self):
+        ruta = self.imagen(RAIZ / "imagenes" / "misma.png", (255, 0, 0))
+        self.assertEqual(loading.load(ruta).getpixel((0, 0))[:3], (255, 0, 0))
+        client.delete("/api/imagenes", params={"path": str(ruta)})
+        self.imagen(ruta, (0, 0, 255))
+        self.assertEqual(loading.load(ruta).getpixel((0, 0))[:3], (0, 0, 255))
+
+    def test_wallpaper_sin_imagenes_se_va_con_su_json(self):
+        carpeta = RAIZ / "wallpapers" / "320x200" / "atardecer"
+        principal = self.imagen(carpeta / "atardecer.png")
+        variante = self.imagen(carpeta / "atardecer_inferno.png")
+        (carpeta / "atardecer.json").write_text("{}")
+        client.delete("/api/wallpapers", params={"path": str(principal)})
+        self.assertTrue(variante.exists())
+        client.delete("/api/wallpapers", params={"path": str(variante)})
+        # Sin imágenes: se van la carpeta, su JSON y la de la resolución, vacía.
+        self.assertFalse((RAIZ / "wallpapers" / "320x200").exists())
+        self.assertTrue((RAIZ / "wallpapers").is_dir())
+
+    def test_carpeta_con_subcarpetas_no_se_borra_entera(self):
+        # Formato plano del CLI: imágenes sueltas junto a carpetas de otros wallpapers.
+        resolucion = RAIZ / "wallpapers" / "1920x1080"
+        suelta = self.imagen(resolucion / "wp_0001.png")
+        otro = self.imagen(resolucion / "otro" / "otro.png")
+        client.delete("/api/wallpapers", params={"path": str(suelta)})
+        self.assertTrue(otro.exists())
+
+
 class Fuentes(unittest.TestCase):
     def test_lista_igual_que_loading_expand(self):
         resp = client.get("/api/sources", params={"path": str(FUENTES)})

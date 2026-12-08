@@ -17,9 +17,11 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
+from proun import loading
 from proun.geometry import MAX_PIXELES
 
-from .paths import raiz_del_usuario, revisar_cuota, uso
+from .cache import cache
+from .paths import raiz_del_usuario, resolve_sources_path, revisar_cuota, uso
 from .routes_render import _slug
 
 router = APIRouter()
@@ -124,3 +126,69 @@ async def subir(request: Request, nombre: str = Query(..., max_length=255),
 def cuota() -> dict:
     usado, tope = uso()
     return {"usado": usado, "tope": tope}
+
+
+@router.get("/albumes")
+def albumes() -> dict:
+    """Álbumes (subcarpetas de un nivel de `imagenes/`) con cuántas imágenes
+    tiene cada uno, y cuántas hay sueltas, sin álbum."""
+    carpeta = raiz_del_usuario() / "imagenes"
+    lista = [{"nombre": d.name, "imagenes": len(loading.expand([str(d)]))}
+             for d in sorted(carpeta.iterdir()) if d.is_dir()]
+    sueltas = sum(1 for f in carpeta.iterdir() if f.is_file() and f.suffix.lower() in loading.EXTENSIONS)
+    return {"albumes": lista, "sueltas": sueltas}
+
+
+def _imagen_dentro(sub: str, path: str) -> Path:
+    """La imagen `path` del usuario, que tiene que vivir en `imagenes/` o en
+    `wallpapers/` (según `sub`): una ruta de la otra carpeta, un JSON o una
+    carpeta no se borran por aquí."""
+    ruta = Path(resolve_sources_path(path)).resolve()
+    if not ruta.is_relative_to(raiz_del_usuario() / sub):
+        raise HTTPException(400, f"solo se borran archivos de {sub}/ por esta ruta")
+    if ruta.suffix.lower() not in loading.EXTENSIONS:
+        raise HTTPException(400, "solo se borran imágenes")
+    if not ruta.is_file():
+        raise HTTPException(404, "esa imagen ya no existe")
+    return ruta
+
+
+def _borrar(ruta: Path) -> None:
+    ruta.unlink()
+    # Las dos cachés se fijan solo en la ruta: una imagen nueva con el mismo
+    # nombre heredaría la vieja. La de geometría tiene 8 entradas, vaciarla
+    # entera es más simple que buscar cuáles usan esta imagen.
+    loading.olvidar(ruta)
+    cache.clear()
+
+
+@router.delete("/imagenes")
+def borrar_imagen(path: str = Query(...)) -> dict:
+    ruta = _imagen_dentro("imagenes", path)
+    _borrar(ruta)
+    # Un álbum que queda vacío deja de existir.
+    if ruta.parent != raiz_del_usuario() / "imagenes" and not any(ruta.parent.iterdir()):
+        ruta.parent.rmdir()
+    return {"borrada": str(ruta)}
+
+
+@router.delete("/wallpapers")
+def borrar_wallpaper(path: str = Query(...)) -> dict:
+    """Un archivo a la vez (la imagen principal o una variante recoloreada).
+    Si su carpeta se queda sin imágenes, se va con su JSON, y la de la
+    resolución también si queda vacía. Una carpeta con subcarpetas nunca se
+    borra entera: en el formato plano del CLI, `wallpapers/1920x1080/`
+    puede tener carpetas de otros wallpapers adentro."""
+    raiz = raiz_del_usuario() / "wallpapers"
+    ruta = _imagen_dentro("wallpapers", path)
+    _borrar(ruta)
+    carpeta = ruta.parent
+    while carpeta != raiz:
+        restos = list(carpeta.iterdir())
+        if any(r.is_dir() or r.suffix.lower() in loading.EXTENSIONS for r in restos):
+            break
+        for resto in restos:
+            resto.unlink()
+        carpeta.rmdir()
+        carpeta = carpeta.parent
+    return {"borrada": str(ruta)}

@@ -50,7 +50,6 @@ const GRUPOS: Array<{ label: string; group: 'escritorio' | 'celular' }> = [
 // rota/voltea/encaja en otra resolución, y lo repinta con un colormap
 // (api/routes_recolor.py, misma función que recolorear.py).
 export function RecolorView() {
-  const [folderPath, setFolderPath] = useState('wallpapers')
   const [options, setOptions] = useState<Options | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [name, setName] = useState('inferno')
@@ -162,8 +161,6 @@ export function RecolorView() {
     <main className="layout-2col">
       <div className="column">
         <WallpaperPicker
-          value={folderPath}
-          onChange={setFolderPath}
           selected={selected}
           onSelect={setSelected}
         />

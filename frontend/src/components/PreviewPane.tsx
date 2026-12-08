@@ -9,7 +9,7 @@ export function PreviewPane({
   imageUrl,
   loading,
   error,
-  emptyMessage = 'elige una carpeta con imágenes para empezar',
+  emptyMessage = 'sube o elige imágenes para empezar',
 }: Props) {
   return (
     <section className="panel preview">

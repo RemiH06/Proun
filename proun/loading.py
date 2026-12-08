@@ -117,3 +117,9 @@ def peek_size(path) -> tuple[int, int]:
 
 def clear_cache() -> None:
     _cache.clear()
+
+
+def olvidar(path) -> None:
+    """Saca una imagen de la caché. La clave es solo la ruta: si el archivo
+    se borra y otro ocupa su nombre, sin esto se serviría el viejo."""
+    _cache.pop(Path(path).expanduser().resolve(), None)

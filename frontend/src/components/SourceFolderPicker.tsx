@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  borrarArchivo,
   fetchCuota,
   FORMATOS_SUBIDA,
+  listAlbumes,
   listSources,
   listUsedSources,
   MAX_BYTES_SUBIDA,
+  slug,
   subirImagen,
   thumbnailUrl,
+  type Albumes,
   type Cuota,
   type SourceImage,
 } from '../api/client'
@@ -21,6 +25,8 @@ type Props = {
 
 // Subidas a la vez: el servidor recodifica cada una y comparte CPU con los renders.
 const EN_PARALELO = 3
+const TODAS = 'imagenes'
+const WALLPAPERS = 'wallpapers'
 
 function megas(bytes: number): string {
   const mb = bytes / 1024 / 1024
@@ -28,44 +34,52 @@ function megas(bytes: number): string {
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`
 }
 
+// El álbum al que va lo que se suba estando en esta carpeta ('' = sin álbum).
+function albumDe(carpeta: string): string {
+  return carpeta.startsWith(`${TODAS}/`) ? carpeta.slice(TODAS.length + 1) : ''
+}
+
 export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }: Props) {
-  const [draft, setDraft] = useState(value)
+  const [carpeta, setCarpeta] = useState(value || TODAS)
   const [images, setImages] = useState<SourceImage[]>([])
-  const [resolvedPath, setResolvedPath] = useState<string | null>(null)
+  const [listado, setListado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
   const [ocultarUsadas, setOcultarUsadas] = useState(false)
   const [usadas, setUsadas] = useState<Set<string>>(new Set())
   const [cuota, setCuota] = useState<Cuota | null>(null)
+  const [albumes, setAlbumes] = useState<Albumes | null>(null)
+  // Álbumes creados aquí que todavía no tienen imágenes (en el disco aún no existen).
+  const [nuevos, setNuevos] = useState<string[]>([])
+  const [nombreNuevo, setNombreNuevo] = useState<string | null>(null)
   const [subida, setSubida] = useState<{ hechas: number; total: number } | null>(null)
   const [fallidas, setFallidas] = useState<string[]>([])
   const [encima, setEncima] = useState(false)
   const selector = useRef<HTMLInputElement>(null)
 
-  async function buscar(ruta = draft) {
-    setLoading(true)
+  async function buscar(ruta = carpeta) {
     setError(null)
     try {
       const resultado = await listSources(ruta)
       onChange(ruta)
-      setDraft(ruta)
+      setCarpeta(ruta)
+      // Un álbum recién creado vive aquí solo mientras se está adentro: al
+      // salir sin subirle nada desaparece, como en el disco.
+      setNuevos((antes) => antes.filter((n) => `${TODAS}/${n}` === ruta))
       setImages(resultado.images)
-      setResolvedPath(resultado.path)
+      setListado(true)
       setUsadas(await listUsedSources())
     } catch (e) {
       setError(e instanceof Error ? e.message : 'no se pudo leer la carpeta')
       setImages([])
-      setResolvedPath(null)
-    } finally {
-      setLoading(false)
     }
-    // La cuota es un extra: si falla, el selector sigue sirviendo.
+    // Álbumes y cuota son extras: si fallan, el selector sigue sirviendo.
+    listAlbumes().then(setAlbumes, () => setAlbumes(null))
     fetchCuota().then(setCuota, () => setCuota(null))
   }
 
   // Al abrir el editor ya se ve lo que el usuario subió antes.
   useEffect(() => {
-    buscar(value)
+    buscar()
   }, [])
 
   // Un archivo soltado fuera de la zona haría que el navegador lo abra y se
@@ -84,6 +98,8 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
 
   async function subir(archivos: File[]) {
     if (archivos.length === 0 || subida) return
+    // Estando en "wallpapers" no tiene sentido subir ahí: va a las imágenes sueltas.
+    const album = albumDe(carpeta)
     const errores: string[] = []
     const pendientes = archivos.filter((archivo) => {
       // Se avisa sin mandarlo: el servidor lo rechazaría igual, después de subirlo entero.
@@ -100,7 +116,7 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
     async function trabajador() {
       for (let archivo = cola.shift(); archivo; archivo = cola.shift()) {
         try {
-          await subirImagen(archivo)
+          await subirImagen(archivo, album)
         } catch (e) {
           errores.push(`${archivo.name}: ${e instanceof Error ? e.message : 'no se pudo subir'}`)
         }
@@ -110,7 +126,7 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
     await Promise.all(Array.from({ length: Math.min(EN_PARALELO, pendientes.length) }, trabajador))
     setSubida(null)
     setFallidas(errores)
-    await buscar('imagenes')
+    await buscar(carpeta === WALLPAPERS ? TODAS : carpeta)
   }
 
   function soltar(e: React.DragEvent) {
@@ -119,6 +135,35 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
     subir(Array.from(e.dataTransfer.files))
   }
 
+  function crearAlbum() {
+    const nombre = slug(nombreNuevo ?? '')
+    setNombreNuevo(null)
+    if (!nombre) return
+    if (!nuevos.includes(nombre)) setNuevos([...nuevos, nombre])
+    buscar(`${TODAS}/${nombre}`)
+  }
+
+  async function borrar(img: SourceImage) {
+    const donde = carpeta === WALLPAPERS ? 'wallpapers' : 'imagenes'
+    const aviso = usadas.has(img.path)
+      ? ' La usa algún wallpaper tuyo: el wallpaper no cambia, pero su JSON ya no se podrá reimportar completo.'
+      : ''
+    if (!window.confirm(`¿Borrar ${img.name}? No se puede deshacer.${aviso}`)) return
+    try {
+      await borrarArchivo(donde, img.path)
+      // Si estaba en el collage, sale de ahí también: si no, la vista previa fallaría.
+      if (selectedPaths.has(img.path)) onToggle(img.path, img.name)
+      setFallidas([])
+    } catch (e) {
+      setFallidas([`${img.name}: ${e instanceof Error ? e.message : 'no se pudo borrar'}`])
+    }
+    await buscar()
+  }
+
+  const enDisco = albumes?.albumes.map((a) => a.nombre) ?? []
+  const listaAlbumes = [...enDisco, ...nuevos.filter((n) => !enDisco.includes(n))].sort()
+  const cuantas = (nombre: string) => albumes?.albumes.find((a) => a.nombre === nombre)?.imagenes ?? 0
+  const album = albumDe(carpeta)
   const visibles = ocultarUsadas ? images.filter((img) => !usadas.has(img.path)) : images
   const ocultas = images.length - visibles.length
 
@@ -151,8 +196,9 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
           }}
         />
         <p className="muted">
-          o suéltalas aquí. JPEG, PNG o WebP, hasta {megas(MAX_BYTES_SUBIDA)} cada una; se guardan
-          sin metadatos (ni ubicación ni datos de la cámara).
+          o suéltalas aquí{album ? <>, van al álbum <strong>{album}</strong></> : ''}. JPEG, PNG o
+          WebP, hasta {megas(MAX_BYTES_SUBIDA)} cada una; se guardan sin metadatos (ni ubicación ni
+          datos de la cámara).
         </p>
         {cuota && (
           <p className="muted">
@@ -170,26 +216,71 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
           </ul>
         )}
       </div>
-      <div className="row">
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && buscar()}
-          placeholder="carpeta de imágenes, ej. imagenes"
-          aria-label="carpeta a buscar"
-        />
-        <button onClick={() => buscar()} disabled={loading}>
-          {loading ? 'buscando...' : 'buscar'}
+      <div className="button-row wrap albumes" role="group" aria-label="álbumes">
+        <button
+          type="button"
+          className={carpeta === TODAS ? 'active' : ''}
+          aria-pressed={carpeta === TODAS}
+          onClick={() => buscar(TODAS)}
+        >
+          todas
         </button>
+        {listaAlbumes.map((nombre) => {
+          const ruta = `${TODAS}/${nombre}`
+          return (
+            <button
+              key={nombre}
+              type="button"
+              className={carpeta === ruta ? 'active' : ''}
+              aria-pressed={carpeta === ruta}
+              onClick={() => buscar(ruta)}
+            >
+              {nombre} <span className="muted">{cuantas(nombre)}</span>
+            </button>
+          )
+        })}
+        <button
+          type="button"
+          className={carpeta === WALLPAPERS ? 'active' : ''}
+          aria-pressed={carpeta === WALLPAPERS}
+          onClick={() => buscar(WALLPAPERS)}
+        >
+          wallpapers
+        </button>
+        {nombreNuevo === null ? (
+          <button type="button" onClick={() => setNombreNuevo('')}>
+            + álbum
+          </button>
+        ) : (
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault()
+              crearAlbum()
+            }}
+          >
+            <input
+              type="text"
+              value={nombreNuevo}
+              onChange={(e) => setNombreNuevo(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setNombreNuevo(null)}
+              placeholder="nombre del álbum"
+              aria-label="nombre del álbum nuevo"
+              maxLength={60}
+              autoFocus
+            />
+            <button type="submit">crear</button>
+          </form>
+        )}
       </div>
       <p className="muted">
-        Busca en tus carpetas: <code>imagenes</code> o <code>wallpapers</code>. Haz clic en una
-        miniatura para agregarla o quitarla del collage.
+        Haz clic en una miniatura para agregarla o quitarla del collage; × la borra.
       </p>
       {error && <p className="error">{error}</p>}
-      {resolvedPath !== null && images.length === 0 && !error && (
-        <p className="muted">todavía no hay imágenes aquí</p>
+      {listado && images.length === 0 && !error && (
+        <p className="muted">
+          {album ? 'álbum vacío: lo que subas ahora entra aquí' : 'todavía no hay imágenes aquí'}
+        </p>
       )}
       {images.length > 0 && (
         <>
@@ -207,15 +298,25 @@ export function SourceFolderPicker({ value, onChange, selectedPaths, onToggle }:
           </p>
           <div className="thumbs">
             {visibles.map((img) => (
-              <button
-                key={img.path}
-                type="button"
-                className={`thumb ${selectedPaths.has(img.path) ? 'selected' : ''}`}
-                onClick={() => onToggle(img.path, img.name)}
-                title={img.name}
-              >
-                <img src={thumbnailUrl(img.path)} alt={img.name} />
-              </button>
+              <div key={img.path} className="celda">
+                <button
+                  type="button"
+                  className={`thumb ${selectedPaths.has(img.path) ? 'selected' : ''}`}
+                  onClick={() => onToggle(img.path, img.name)}
+                  title={img.name}
+                >
+                  <img src={thumbnailUrl(img.path)} alt={img.name} />
+                </button>
+                <button
+                  type="button"
+                  className="borrar"
+                  onClick={() => borrar(img)}
+                  aria-label={`borrar ${img.name}`}
+                  title={`borrar ${img.name}`}
+                >
+                  ×
+                </button>
+              </div>
             ))}
           </div>
         </>

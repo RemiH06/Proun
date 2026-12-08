@@ -175,6 +175,32 @@
   margin-top: 0.5rem;
 }
 
+.celda {
+  position: relative;
+}
+
+.celda .borrar {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 0 0.3rem;
+  font-size: 0.85rem;
+  line-height: 1.2;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+}
+
+.celda .borrar:hover,
+.celda .borrar:focus-visible {
+  background: var(--red);
+  color: var(--paper);
+}
+
+.albumes button.active .muted {
+  color: inherit;
+  opacity: 0.75;
+}
+
 .thumb {
   padding: 0;
   border: 2px solid var(--line);
