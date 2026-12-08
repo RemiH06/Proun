@@ -1020,7 +1020,7 @@
     <p class="hero-subtitle">Genera un wallpaper a partir de imágenes de tu galería.</p>
   </div>
   <p class="hero-sign" lang="ru" aria-hidden="true">ПРОУН</p>
-  <span class="hero-credit">v2.0 · by RemLam (@RemiH06)</span>
+  <span class="hero-credit">v3.0 · by RemLam (@RemiH06)</span>
 </header>
 </div>
 
@@ -1259,7 +1259,7 @@ recolor: {"mode": "channels", "channels": {"c": [1, 0], "m": [0, 0], "y": [0, 0]
           </li>
           <li>
             <dt>Colormaps y k-means</dt>
-            <dd>Repinta por brillo con inferno, magma, viridis o un degradado propio, o clasifica la imagen en N colores con k-means, como las herramientas ráster de un SIG.</dd>
+            <dd>Repinta por brillo con inferno, magma, viridis, cianotipo o un degradado propio, o clasifica la imagen en N colores con k-means, como las herramientas ráster de un SIG.</dd>
           </li>
           <li>
             <dt>Canales y tintas</dt>
@@ -1267,7 +1267,15 @@ recolor: {"mode": "channels", "channels": {"c": [1, 0], "m": [0, 0], "y": [0, 0]
           </li>
           <li>
             <dt>Figuras isométricas</dt>
-            <dd>Cubo, escalera, cruz, marco y el triángulo de Penrose, pintados con un gris fijo por cara para que el recoloreado decida los colores.</dd>
+            <dd>Cubo, escalera, cruz y marco, y las imposibles: triángulo de Penrose, cubo imposible y escalera de Penrose. Cada cara sale en un gris fijo para que el recoloreado decida los colores.</dd>
+          </li>
+          <li>
+            <dt>Efectos de imprenta</dt>
+            <dd>Semitono de una tinta o en cuatricromía, con su ángulo por plancha; tramado Floyd-Steinberg o Bayer; la imagen como texto; desfase de canales.</dd>
+          </li>
+          <li>
+            <dt>Filtros sin IA</dt>
+            <dd>Kuwahara para un aspecto pintado, convolución con matrices propias, mediana, bordes y tilt-shift. Cada uno es una operación que se puede explicar y repetir.</dd>
           </li>
           <li>
             <dt>Figuras y texto</dt>
@@ -1288,6 +1296,10 @@ recolor: {"mode": "channels", "channels": {"c": [1, 0], "m": [0, 0], "y": [0, 0]
           <li>
             <dt>Editor visual</dt>
             <dd>Una interfaz en React sobre el mismo motor: capas a mano, vista previa, exportar con su JSON y una pestaña para recolorear un wallpaper ya hecho.</dd>
+          </li>
+          <li>
+            <dt>Cada quien con lo suyo</dt>
+            <dd>En la versión hosteada cada cuenta sube sus imágenes, las ordena en álbumes y solo ve lo suyo. Cada foto se vuelve a codificar al subirla, sin EXIF ni ubicación.</dd>
           </li>
           <li>
             <dt>Reproducible</dt>
@@ -1325,10 +1337,11 @@ recolor: {"mode": "channels", "channels": {"c": [1, 0], "m": [0, 0], "y": [0, 0]
             <span class="step-number">4</span>
             <div>
               <h3>O abre el editor</h3>
-              <p>La API en FastAPI y el frontend en Vite, cada uno en su terminal:</p>
+              <p>La API en FastAPI y el frontend en Vite, cada uno en su terminal. Las imágenes se suben desde el propio editor.</p>
               <pre>pip install -r api/requirements.txt
 uvicorn api.main:app --reload --port 8030
 cd frontend &amp;&amp; npm install &amp;&amp; npm run dev</pre>
+              <p>O en un contenedor, con <code class="inline">docker compose up -d --build</code>, sin las variables de Cloudflare Access de <code class="inline">compose.yml</code>.</p>
             </div>
           </div>
         </div>
@@ -1348,6 +1361,10 @@ cd frontend &amp;&amp; npm install &amp;&amp; npm run dev</pre>
           <div class="config-item">
             <code>json/penrose.json</code>
             <p>Figuras isométricas con colores por cara y fotos en tinta: la primera obra de la sala clara.</p>
+          </div>
+          <div class="config-item">
+            <code>json/imposibles.json</code>
+            <p>El cubo imposible, la escalera de Penrose y el triángulo, a tres colores por cara sobre fotos de museo en tinta.</p>
           </div>
           <div class="config-item">
             <code>json/ss4.json</code>

@@ -8,7 +8,7 @@
 ██║     ██║  ██║╚██████╔╝╚██████╔╝██║ ╚████║
 ╚═╝     ╚═╝  ╚═╝ ╚═════╝  ╚═════╝ ╚═╝  ╚═══╝
 
-       by RemLam (@RemiH06)          version 1.0
+       by RemLam (@RemiH06)          version 3.0
 ```
 
 ![Maintained](https://img.shields.io/badge/Maintained%3F-yes-green.svg?style=for-the-badge)
@@ -76,20 +76,35 @@ herramienta de escritorio que lee imágenes y escribe imágenes.
 
 Todas documentadas con `python main.py --help`.
 
-## GUI (v2.0, en desarrollo)
+## Versiones
 
-Además de la CLI hay una interfaz gráfica local: eliges una carpeta de
-imágenes, ajustas layout, color, recoloreado y capas, ves una vista previa
-en vivo y exportas. Corre en tu máquina, sin cuentas ni nada hosteado.
+- **v1.0, línea de comandos**: el motor en Python puro, con `CONFIG`,
+  recetas y specs en JSON.
+- **v2.0, editor visual**: una interfaz en React sobre el mismo motor
+  (envuelto en una API de FastAPI, sin reescribir nada). El collage es una
+  pila de capas como en un programa de dibujo: imágenes, figuras,
+  isométricas y texto, cada una con su recorte, tamaño, posición, giro,
+  mosaico, repetición, manchas y acabado propios. Vista previa en vivo,
+  exportar con su JSON (y volver a importarlo) y una pestaña para recolorear,
+  rotar o redimensionar un wallpaper ya hecho.
+- **v3.0, hosteada**: el editor corre en
+  [proun.remlam.dev](https://proun.remlam.dev) para cuentas invitadas.
+  Cada cuenta tiene su propia carpeta, sube sus imágenes desde la página
+  (con álbumes, 1 GB de cuota, y cada foto vuelta a codificar sin EXIF ni
+  GPS) y no ve nada de las demás.
+
+## Editor en tu máquina
 
 1. Backend: `pip install -r api/requirements.txt` y después
    `uvicorn api.main:app --reload --port 8030`
 2. Frontend: `cd frontend && npm install && npm run dev`
-3. Abre `http://localhost:5183`
+3. Abre `http://localhost:5183` y sube tus imágenes desde el selector de
+   fuentes (quedan en `usuarios/local/imagenes/`).
 
-Es un MVP: cubre los parámetros más comunes, no el editor visual completo de
-specs (`crop`, `mosaic`, `repeat`, `stain`, figuras, texto siguen siendo
-terreno de la CLI/JSON por ahora).
+O todo en un contenedor con `docker compose up -d --build`, en
+`http://localhost:8031`. El `compose.yml` es el de la instancia pública: para
+usarlo sin Cloudflare Access, quita `PROUN_ACCESS_EQUIPO` y
+`PROUN_ACCESS_AUD`.
 
 ## Screenshots
 
@@ -98,16 +113,26 @@ terreno de la CLI/JSON por ahora).
   <img src="docs/images/obras/vitrina_kmeans-800.webp" alt="Radiografía de pez sierra clasificada en seis clases con k-means y pintada con magma" width="49%">
 </p>
 <p>
-  <img src="docs/images/obras/tinta-800.webp" alt="Registro tinta, radiografías espejadas sobre papel" width="49%">
-  <img src="docs/images/obras/reticula-800.webp" alt="Registro retícula, constructivista" width="49%">
+  <img src="docs/images/obras/imposibles-800.webp" alt="Cubo imposible, escalera de Penrose y triángulo de Penrose isométricos sobre fotos de museo en tinta" width="49%">
+  <img src="docs/images/obras/cuatricromia_semitono-800.webp" alt="Collage a color tramado en puntos cian, magenta, amarillo y negro, como una página impresa" width="49%">
 </p>
 
-Documentación con más ejemplos en [remih06.github.io/Proun](https://remih06.github.io/Proun/).
+Documentación con más ejemplos en [proun.remlam.dev/docs](https://proun.remlam.dev/docs/).
 
 ## Features
 
 - Normalización de paleta: cualquier color puede volverse transparente, y de
   ahí sale la polaridad de tinta sobre papel o de luz sobre oscuridad
+- Recoloreado por brillo con colormaps (inferno, viridis, magma, turbo,
+  cianotipo o un degradado propio), clasificación en N colores con k-means y
+  ajuste por canal de luz (r, g, b) o de tinta (c, m, y, k) con negro real
+- Efectos de imprenta: semitono de una tinta o en cuatricromía con su ángulo
+  por plancha, tramado Floyd-Steinberg o Bayer, la imagen como texto ASCII y
+  desfase de canales
+- Filtros de imagen sin IA: Kuwahara (aspecto pintado), convolución con
+  matrices con nombre o propias, mediana, bordes y tilt-shift
+- Figuras isométricas a tres colores por cara, incluidas las imposibles:
+  triángulo de Penrose, cubo imposible y escalera de Penrose
 - Mosaico y repetición por proporciones, con espejado y giro acumulado
 - Figuras geométricas generadas (rect, circle, triangle, diamond, polygon) con
   contorno hacia adentro del borde real
@@ -115,9 +140,14 @@ Documentación con más ejemplos en [remih06.github.io/Proun](https://remih06.gi
 - Manchas de humedad y desgaste, por capa o sobre el fondo
 - Composición alineada tipo estantería, con `layout.mode = "align"`
 - Reproducible: el nombre de cada archivo trae la semilla que lo regenera
-- Sin dependencias más allá de Pillow
+- El motor no depende de nada más que Pillow; la API y el editor son una capa
+  encima
+- Los efectos tienen un contrato propio (`contrato/`: JSON Schema y casos de
+  prueba) para que otra implementación los reproduzca con los mismos
+  parámetros
 
 ## Future Features
 
-- v3.0: cada quien sube sus imágenes desde la página, con espacio y cuota
-  propios, en vez de leer una carpeta del servidor
+- LUT `.cube` como efecto de acabado
+- Los mismos efectos en Zootropo
+  (Rust), aplicados cuadro por cuadro sobre video, siguiendo el contrato
