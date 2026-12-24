@@ -1,4 +1,4 @@
-![Made with Python](https://forthebadge.com/images/badges/made-with-python.svg)
+![Made with Python](https://raw.githubusercontent.com/RemiH06/ReadMyWidgets/main/badges/made-with-python.svg)
 
 ```ascii
 ██████╗ ██████╗  ██████╗ ██╗   ██╗███╗   ██╗
