@@ -4,7 +4,7 @@
 // Pixilate, donde corre el GUI, esté apagada. Access deja pasar /docs sin
 // login (app en Bypass); el resto del hostname no pasa por aquí.
 
-export const ORIGEN = 'https://remih06.github.io/Proun'
+export const ORIGEN = 'https://docs.remlam.dev/Proun'
 
 // Las mismas que pone api/main.py en el GUI.
 const CABECERAS = {
